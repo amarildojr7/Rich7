@@ -1,6 +1,6 @@
 // Rich7 service worker: cache só do app shell.
 // Nunca intercepta WebSocket nem requisições cross-origin (ticks da Deriv).
-const CACHE = 'rich7-shell-v2';
+const CACHE = 'rich7-shell-v3';
 const SHELL = [
   './',
   './index.html',
