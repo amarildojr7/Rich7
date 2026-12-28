@@ -64,3 +64,5 @@ test('path traversal é bloqueado', async () => {
   const res = await fetch(`${base}/../server.mjs`, { headers: auth });
   assert.notEqual(res.status, 200);
 });
+
+test('ícone público para tela inicial do iPhone', async () => { const r = await fetch(`${base}/icons/apple-touch-icon.png`); assert.equal(r.status, 200); assert.equal(r.headers.get('content-type'), 'image/png'); });

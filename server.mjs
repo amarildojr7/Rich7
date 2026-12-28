@@ -69,7 +69,8 @@ const server = createServer(async (req, res) => {
     return;
   }
 
-  if (!authorized(req)) {
+  const publicAsset = url.pathname.startsWith('/icons/') || url.pathname === '/manifest.webmanifest';
+  if (!publicAsset && !authorized(req)) {
     res.writeHead(401, {
       'www-authenticate': 'Basic realm="Rich7", charset="UTF-8"',
       'content-type': 'text/plain; charset=utf-8',
