@@ -56,10 +56,10 @@ check('service worker só same-origin', sw.includes('url.origin !== self.locatio
 for (const id of ['qualityStats','qualityProgressBar','profitCurve','sideStatsBody','symbolStatsBody','stakeLadder','winrateBar','tickTape','openTradeVisual','tickTapeTitle']) {
   check(`index painel ${id}`, index.includes(`id="${id}"`));
 }
-check('index cache bust v5', index.includes('styles.css?v=5') && index.includes('app.js?v=5'));
+check('index cache bust v6', index.includes('styles.css?v=6') && index.includes('app.js?v=6'));
 check('index fita de ticks ao vivo', index.includes('Ticks ao vivo') && index.includes('tick-legend'));
 check('app curva/qualidade/escada', ['renderProfitCurve','sessionDrawdowns','stakeLadder','71,2%'].every((x) => app.includes(x)));
-check('service worker cache v5', sw.includes('rich7-shell-v5'));
+check('service worker cache v6', sw.includes('rich7-shell-v6'));
 check('app classifica ticks da fita', ['classifyTick','final-win','final-loss','blocked','TAPE_STORAGE_KEY'].every((x) => app.includes(x)));
 
 const server = readFileSync(join(root, 'server.mjs'), 'utf8');
@@ -70,8 +70,11 @@ for (const file of ['README.md', 'package.json', '.env.example', 'Dockerfile']) 
   check(`arquivo ${file} existe`, existsSync(join(root, file)));
 }
 
+check('ranking volatilidades logo após ticks', index.indexOf('Ticks ao vivo') < index.indexOf('Volatilidades agora') && index.indexOf('Volatilidades agora') < index.indexOf('Distribuição (últimos 1.000 ticks)') && index.indexOf('Distribuição (últimos 1.000 ticks)') < index.indexOf('Resumo do teste'));
+
 if (failures) {
   console.error(`\n${failures} validação(ões) falharam`);
   process.exit(1);
 }
 console.log('\nTODAS AS VALIDAÇÕES PASSARAM');
+
