@@ -53,6 +53,13 @@ check('estratégia sem rede/DOM', !/WebSocket|fetch\(|document\./.test(strategy)
 const sw = readFileSync(join(pub, 'sw.js'), 'utf8');
 check('service worker só same-origin', sw.includes('url.origin !== self.location.origin'));
 
+for (const id of ['qualityStats','qualityProgressBar','profitCurve','sideStatsBody','symbolStatsBody','stakeLadder','winrateBar']) {
+  check(`index painel ${id}`, index.includes(`id="${id}"`));
+}
+check('index cache bust v4', index.includes('styles.css?v=4') && index.includes('app.js?v=4'));
+check('app curva/qualidade/escada', ['renderProfitCurve','sessionDrawdowns','stakeLadder','71,2%'].every((x) => app.includes(x)));
+check('service worker cache v4', sw.includes('rich7-shell-v4'));
+
 const server = readFileSync(join(root, 'server.mjs'), 'utf8');
 check('servidor exige RICH7_PASSWORD', server.includes('RICH7_PASSWORD'));
 check('servidor sem senha hardcoded', !/password\s*=\s*['"][^'"]+['"]/.test(server));

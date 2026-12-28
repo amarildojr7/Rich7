@@ -104,6 +104,87 @@ function pnlClass(el, value) {
   el.className = value > 0 ? 'pos' : value < 0 ? 'neg' : '';
 }
 
+const pct = (n, digits = 1) => `${n.toFixed(digits).replace('.', ',')}%`;
+const durationLabel = (ms) => {
+  if (!Number.isFinite(ms) || ms < 0) return '—';
+  const sec = Math.round(ms / 1000);
+  if (sec < 60) return `${sec}s`;
+  const min = Math.floor(sec / 60);
+  const rest = sec % 60;
+  if (min < 60) return rest ? `${min}min ${rest}s` : `${min}min`;
+  return `${Math.floor(min / 60)}h ${String(min % 60).padStart(2, '0')}min`;
+};
+const average = (list) => list.length ? list.reduce((a, b) => a + b, 0) / list.length : null;
+const median = (list) => {
+  if (!list.length) return null;
+  const sorted = [...list].sort((a, b) => a - b);
+  const mid = Math.floor(sorted.length / 2);
+  return sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
+};
+const statCards = (items) => items.map(([k, v, cls = '']) =>
+  `<div><span class="k">${k}</span><strong class="${cls}">${v}</strong></div>`).join('');
+const pnlTone = (n) => n > 0 ? 'pos' : n < 0 ? 'neg' : '';
+
+function groupedTradeStats(trades, keyOf) {
+  const groups = new Map();
+  for (const t of trades) {
+    const key = keyOf(t);
+    const g = groups.get(key) ?? { ops: 0, wins: 0, losses: 0, wagered: 0, pnl: 0, maxStake: 0 };
+    g.ops += 1; g.wins += t.won ? 1 : 0; g.losses += t.won ? 0 : 1;
+    g.wagered += t.stake; g.pnl += t.pnl; g.maxStake = Math.max(g.maxStake, t.stake);
+    groups.set(key, g);
+  }
+  return groups;
+}
+
+function sessionDrawdowns(sessions, trades) {
+  return sessions.map((session) => {
+    let cumulative = 0;
+    let peak = 0;
+    let worst = 0;
+    for (const t of trades.filter((trade) => trade.sessionId === session.id)) {
+      cumulative += t.pnl;
+      peak = Math.max(peak, cumulative);
+      worst = Math.min(worst, cumulative - peak, cumulative);
+    }
+    return { session, drawdown: worst };
+  });
+}
+
+function renderProfitCurve(trades) {
+  const el = $('profitCurve');
+  if (!trades.length) {
+    el.innerHTML = '<p class="hint curve-empty">A curva aparece após a primeira operação fechada.</p>';
+    $('curveLabel').textContent = 'sem operações';
+    $('curveMin').textContent = 'mín. US$ 0,00';
+    $('curveMax').textContent = 'máx. US$ 0,00';
+    return;
+  }
+  let cumulative = 0;
+  const points = [0, ...trades.map((t) => (cumulative += t.pnl))];
+  const min = Math.min(...points);
+  const max = Math.max(...points);
+  const range = Math.max(max - min, 1);
+  const width = 640;
+  const height = 190;
+  const pad = 14;
+  const x = (i) => pad + (i / Math.max(points.length - 1, 1)) * (width - pad * 2);
+  const y = (v) => pad + ((max - v) / range) * (height - pad * 2);
+  const line = points.map((v, i) => `${x(i).toFixed(1)},${y(v).toFixed(1)}`).join(' ');
+  const area = `${pad},${y(0).toFixed(1)} ${line} ${x(points.length - 1).toFixed(1)},${y(0).toFixed(1)}`;
+  const last = points.at(-1);
+  el.innerHTML = `<svg viewBox="0 0 ${width} ${height}" role="img" aria-label="Curva de lucro acumulado terminando em ${signed(last)}">
+    <polygon points="${area}" class="curve-area"></polygon>
+    <line x1="${pad}" x2="${width - pad}" y1="${y(0)}" y2="${y(0)}" class="curve-zero"></line>
+    <polyline points="${line}" class="curve-line ${last >= 0 ? 'curve-pos' : 'curve-neg'}"></polyline>
+    <circle cx="${x(points.length - 1)}" cy="${y(last)}" r="4" class="curve-dot ${last >= 0 ? 'curve-pos' : 'curve-neg'}"></circle>
+  </svg>`;
+  $('curveLabel').textContent = signed(last);
+  $('curveLabel').className = `pill ${pnlTone(last)}`;
+  $('curveMin').textContent = `mín. ${signed(min)}`;
+  $('curveMax').textContent = `máx. ${signed(max)}`;
+}
+
 function render() {
   const { state } = sim;
   const session = state.session;
@@ -166,44 +247,133 @@ function render() {
       <span class="digit">${digit}</span>
     </div>`).join('');
 
-  // Resumo
-  const winRate = summary.ops ? `${((summary.wins / summary.ops) * 100).toFixed(1).replace('.', ',')}%` : '—';
-  $('summaryStats').innerHTML = [
+  // Resumo do teste
+  const winRateValue = summary.ops ? (summary.wins / summary.ops) * 100 : null;
+  const breakeven = 100 / 1.405;
+  const returnOnWagered = summary.wagered ? (summary.pnl / summary.wagered) * 100 : null;
+  $('summaryStats').innerHTML = statCards([
     ['Sessões fechadas', summary.sessions],
     ['Stop win / loss', `${summary.stopWins} / ${summary.stopLosses}`],
     ['Operações', `${summary.ops} (${summary.wins}W/${summary.losses}L)`],
-    ['Acerto', winRate],
-    ['PnL total', signed(summary.pnl)],
+    ['Acerto', winRateValue === null ? '—' : pct(winRateValue), winRateValue === null ? '' : winRateValue >= breakeven ? 'pos' : 'neg'],
+    ['PnL total', signed(summary.pnl), pnlTone(summary.pnl)],
     ['Total apostado', money(summary.wagered)],
+    ['Retorno / apostado', returnOnWagered === null ? '—' : pct(returnOnWagered), returnOnWagered === null ? '' : pnlTone(returnOnWagered)],
     ['Stake máxima', money(summary.maxStake)],
-    ['Gatilhos bloqueados', summary.blocked],
-  ].map(([k, v]) => `<div><span class="k">${k}</span><strong>${v}</strong></div>`).join('');
+    ['Bloqueados pelo filtro', summary.blocked],
+    ['PnL hoje', signed(summary.todayPnl), pnlTone(summary.todayPnl)],
+  ]);
+  $('winrateLabel').textContent = winRateValue === null ? '— vs 71,2%' : `${pct(winRateValue)} vs 71,2%`;
+  $('winrateBar').style.width = `${Math.min(100, winRateValue ?? 0)}%`;
+  $('winrateBar').className = winRateValue !== null && winRateValue >= breakeven ? 'above' : 'below';
 
-  const breakdownRows = [
-    ...SYMBOLS.map(({ symbol, label }) => [label, summary.bySymbol[symbol]]),
-    ['Over 2', summary.bySide.over],
-    ['Under 7', summary.bySide.under],
-  ];
-  $('breakdownBody').innerHTML = breakdownRows.map(([label, b]) => `
-    <tr><td>${label}</td><td>${b?.ops ?? 0}</td>
-    <td>${b?.ops ? `${((b.wins / b.ops) * 100).toFixed(1).replace('.', ',')}%` : '—'}</td>
-    <td class="${(b?.pnl ?? 0) > 0 ? 'pos' : (b?.pnl ?? 0) < 0 ? 'neg' : ''}">${signed(b?.pnl ?? 0)}</td></tr>`).join('');
+  // Qualidade e risco
+  const closed = state.sessions;
+  const durations = closed
+    .map((item) => ({ item, ms: new Date(item.endedAt) - new Date(item.startedAt) }))
+    .filter(({ ms }) => Number.isFinite(ms) && ms >= 0);
+  const durationValues = durations.map(({ ms }) => ms);
+  const stopWinDurations = durations.filter(({ item }) => item.endReason === 'stop_win').map(({ ms }) => ms);
+  const stopLossDurations = durations.filter(({ item }) => item.endReason === 'stop_loss').map(({ ms }) => ms);
+  const decisive = summary.stopWins + summary.stopLosses;
+  const stopWinRate = decisive ? (summary.stopWins / decisive) * 100 : null;
+  const avgStopWin = average(closed.filter((item) => item.endReason === 'stop_win').map((item) => item.pnl));
+  const avgStopLoss = average(closed.filter((item) => item.endReason === 'stop_loss').map((item) => Math.abs(item.pnl)));
+  const breakevenStopWinRate = avgStopWin !== null && avgStopLoss !== null && avgStopWin + avgStopLoss > 0
+    ? (avgStopLoss / (avgStopWin + avgStopLoss)) * 100 : null;
+  const drawdowns = sessionDrawdowns(closed, state.trades);
+  const worstDrawdown = drawdowns.length ? drawdowns.reduce((a, b) => b.drawdown < a.drawdown ? b : a) : null;
+  const recoverySessions = closed.filter((item) => (item.startStake ?? 3) > 3).length;
+  const exposureHours = durationValues.reduce((a, b) => a + b, 0) / 3600000;
+  const pnlPerHour = exposureHours > 0 ? summary.pnl / exposureHours : null;
+  const maxDoublings = summary.maxStake > 3 ? Math.round(Math.log2(summary.maxStake / 3)) : 0;
+  const mostDemanding = closed.length ? [...closed].sort((a, b) =>
+    (b.maxStake - a.maxStake) || (a.pnl - b.pnl))[0] : null;
+  $('qualityProgressLabel').textContent = `${closed.length} / 30–50`;
+  $('qualityProgressBar').style.width = `${Math.min(100, (closed.length / 50) * 100)}%`;
+  $('qualityProgressHint').textContent = closed.length >= 50
+    ? 'Amostra de 50 sessões atingida.'
+    : closed.length >= 30
+      ? `Meta inicial atingida; faltam ${50 - closed.length} para 50.`
+      : `Faltam ${30 - closed.length} sessões para a meta inicial de 30.`;
+  $('qualityStats').innerHTML = statCards([
+    ['Taxa stop win', stopWinRate === null ? '—' : pct(stopWinRate)],
+    ['Equilíbrio stop win*', breakevenStopWinRate === null ? '—' : pct(breakevenStopWinRate)],
+    ['Tempo médio', durationLabel(average(durationValues))],
+    ['Tempo mediano', durationLabel(median(durationValues))],
+    ['Média stop win', durationLabel(average(stopWinDurations))],
+    ['Média stop loss', durationLabel(average(stopLossDurations))],
+    ['Pior mergulho', worstDrawdown ? signed(worstDrawdown.drawdown) : '—', worstDrawdown ? pnlTone(worstDrawdown.drawdown) : ''],
+    ['Sessão do mergulho', worstDrawdown ? `#${worstDrawdown.session.id}` : '—'],
+    ['Sessões recuperação', recoverySessions],
+    ['PnL / hora exposta', pnlPerHour === null ? '—' : `${signed(pnlPerHour)}/h`, pnlPerHour === null ? '' : pnlTone(pnlPerHour)],
+    ['Dobras acima de US$ 3', maxDoublings],
+    ['Sessão mais exigente', mostDemanding ? `#${mostDemanding.id} · ${money(mostDemanding.maxStake)}` : '—'],
+  ]);
+  $('qualityNote').textContent = breakevenStopWinRate === null
+    ? '* Equilíbrio de stop win aparece quando houver pelo menos um stop win e um stop loss fechados.'
+    : '* Equilíbrio estimado pelos valores médios atuais de stop win e stop loss; muda conforme a amostra cresce.';
 
-  // Sessões
+  renderProfitCurve(state.trades);
+
+  // Estatísticas detalhadas
+  const sideGroups = groupedTradeStats(state.trades, (t) => t.side);
+  $('sideStatsBody').innerHTML = [['over', 'Over 2'], ['under', 'Under 7']].map(([side, label]) => {
+    const g = sideGroups.get(side) ?? { ops: 0, wins: 0, losses: 0, wagered: 0, pnl: 0 };
+    return `<tr><td>${label}</td><td>${g.ops}</td><td>${g.wins}W/${g.losses}L</td>
+      <td>${g.ops ? pct((g.wins / g.ops) * 100) : '—'}</td><td>${money(g.wagered)}</td>
+      <td class="${pnlTone(g.pnl)}">${signed(g.pnl)}</td></tr>`;
+  }).join('');
+  const symbolGroups = groupedTradeStats(state.trades, (t) => t.symbol);
+  $('symbolStatsBody').innerHTML = SYMBOLS.map(({ symbol, label }) => {
+    const g = symbolGroups.get(symbol) ?? { ops: 0, wins: 0, losses: 0, wagered: 0, pnl: 0 };
+    return `<tr><td>${label}</td><td>${g.ops}</td><td>${g.wins}W/${g.losses}L</td>
+      <td>${g.ops ? pct((g.wins / g.ops) * 100) : '—'}</td><td>${money(g.wagered)}</td>
+      <td class="${pnlTone(g.pnl)}">${signed(g.pnl)}</td></tr>`;
+  }).join('');
+
+  // Escada visual e cenários imediatos
+  const ladderSteps = [3, 6, 12, 24, 48, 96, 192];
+  if (!ladderSteps.includes(state.stake)) ladderSteps.push(state.stake);
+  ladderSteps.sort((a, b) => a - b);
+  $('stakeLadder').innerHTML = ladderSteps.map((stake) => `
+    <span class="ladder-step ${stake === state.stake ? 'active' : ''} ${stake < state.stake ? 'passed' : ''}">${money(stake)}</span>`).join('<span class="ladder-arrow">→</span>');
+  const winPnl = state.stake * 0.405;
+  $('ladderStats').innerHTML = statCards([
+    ['Stake atual', money(state.stake)],
+    ['PnL do ciclo', signed(state.cyclePnl), pnlTone(state.cyclePnl)],
+    ['Se ganhar', signed(winPnl), 'pos'],
+    ['Se perder', signed(-state.stake), 'neg'],
+    ['Repetição', state.repeatPending ? 'armada após vitória' : state.repeatArmed ? 'repetindo agora' : 'não'],
+    ['Stop win / loss', '+US$ 2,00 / −US$ 15,00'],
+  ]);
+
+  // Sessões recentes
   $('sessionsEmpty').hidden = state.sessions.length > 0;
-  $('sessionsBody').innerHTML = [...state.sessions].reverse().slice(0, 50).map((s) => `
-    <tr><td>${s.id}</td><td>${dateTime(s.startedAt)}</td>
-    <td>${s.startSymbol ? LABELS[s.startSymbol] : '—'}${s.symbol && s.symbol !== s.startSymbol ? ` → ${LABELS[s.symbol]}` : ''}</td>
-    <td>${s.ops} (${s.wins}W/${s.losses}L)</td><td>${money(s.maxStake)}</td>
-    <td class="${s.pnl > 0 ? 'pos' : s.pnl < 0 ? 'neg' : ''}">${signed(s.pnl)}</td>
-    <td>${s.endReason === 'stop_win' ? 'stop win' : s.endReason === 'stop_loss' ? 'stop loss' : 'manual'}</td></tr>`).join('');
+  $('sessionsBody').innerHTML = [...state.sessions].reverse().slice(0, 50).map((item) => {
+    const ms = new Date(item.endedAt) - new Date(item.startedAt);
+    return `<tr><td>${item.id}</td><td>${dateTime(item.startedAt)}</td><td>${durationLabel(ms)}</td>
+    <td>${item.startSymbol ? LABELS[item.startSymbol] : '—'}${item.symbol && item.symbol !== item.startSymbol ? ` → ${LABELS[item.symbol]}` : ''}</td>
+    <td>${item.ops} (${item.wins}W/${item.losses}L)</td><td>${item.blocked ?? 0}</td>
+    <td>${money(item.startStake ?? 3)} / ${money(item.maxStake)}</td>
+    <td class="${pnlTone(item.cyclePnlAtEnd ?? 0)}">${signed(item.cyclePnlAtEnd ?? 0)}</td>
+    <td>${item.quarantined?.length ? item.quarantined.map((symbol) => LABELS[symbol]).join(', ') : '—'}</td>
+    <td class="${pnlTone(item.pnl)}">${signed(item.pnl)}</td>
+    <td>${item.endReason === 'stop_win' ? 'stop win' : item.endReason === 'stop_loss' ? 'stop loss' : 'manual'}</td></tr>`;
+  }).join('');
 
-  // Operações recentes
-  $('tradesBody').innerHTML = [...state.trades].reverse().slice(0, 30).map((t) => `
-    <tr><td>${time(t.settledAt)}</td><td>${LABELS[t.symbol]}</td>
+  // Operações recentes com semântica de cores do protótipo
+  $('tradesBody').innerHTML = [...state.trades].reverse().slice(0, 50).map((t) => {
+    const ticks = t.ticks.map((digit, index) => {
+      const cls = index === t.ticks.length - 1 ? (t.won ? 'tick-win' : 'tick-loss') : 'tick-mid';
+      return `<span class="tick ${cls}">${digit}</span>`;
+    }).join('<span class="tick-sep">·</span>');
+    return `<tr><td>${time(t.settledAt)}</td><td>#${t.sessionId}</td><td>${LABELS[t.symbol]}</td>
     <td>${t.side === 'over' ? 'Over 2' : 'Under 7'}</td><td>${money(t.stake)}</td>
-    <td>${t.triggerDigit} → ${t.ticks.join(' · ')}</td><td>${t.finalDigit}</td>
-    <td class="${t.pnl > 0 ? 'pos' : 'neg'}">${signed(t.pnl)}</td></tr>`).join('');
+    <td><span class="tick tick-trigger">${t.triggerDigit}</span><span class="tick-arrow">→</span>${ticks}</td>
+    <td class="${t.won ? 'pos' : 'neg'}">${t.won ? 'vitória' : 'derrota'} (${t.finalDigit})</td>
+    <td class="${pnlTone(t.pnl)}">${signed(t.pnl)}</td></tr>`;
+  }).join('');
 
   // Eventos
   $('eventsList').innerHTML = [...state.events].reverse().slice(0, 30).map((e) => `
