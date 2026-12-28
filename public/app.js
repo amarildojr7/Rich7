@@ -5,6 +5,8 @@ import { Simulator, SYMBOLS, LABELS, digitFromQuote } from './strategy.js';
 
 const WS_URL = 'wss://api.derivws.com/trading/v1/options/ws/public';
 const STORAGE_KEY = 'rich7-simulator-v1';
+const TAPE_STORAGE_KEY = 'rich7-tick-tape-v1';
+const TAPE_LIMIT = 80;
 
 const $ = (id) => document.getElementById(id);
 const money = (n) => `${n < 0 ? '−' : ''}US$ ${Math.abs(n).toFixed(2).replace('.', ',')}`;
@@ -20,6 +22,8 @@ try {
 }
 const sim = new Simulator({ restored });
 const lastDigit = {};
+let tickTape = loadTickTape();
+let tapePersistTimer = null;
 const seenTicks = new Set();
 let ws = null;
 let reconnectTimer = null;
@@ -32,6 +36,54 @@ function persist() {
   } catch {
     // armazenamento cheio/indisponível: o simulador segue em memória
   }
+}
+
+
+function loadTickTape() {
+  try {
+    const parsed = JSON.parse(localStorage.getItem(TAPE_STORAGE_KEY) ?? '{}');
+    return Object.fromEntries(SYMBOLS.map(({ symbol }) => [
+      symbol,
+      Array.isArray(parsed?.[symbol])
+        ? parsed[symbol].filter((entry) => entry && Number.isInteger(entry.digit)).slice(-TAPE_LIMIT)
+        : [],
+    ]));
+  } catch {
+    return Object.fromEntries(SYMBOLS.map(({ symbol }) => [symbol, []]));
+  }
+}
+
+function persistTickTape() {
+  clearTimeout(tapePersistTimer);
+  tapePersistTimer = setTimeout(() => {
+    try { localStorage.setItem(TAPE_STORAGE_KEY, JSON.stringify(tickTape)); } catch {}
+  }, 400);
+}
+
+function seedTickTape(symbol, digits) {
+  if (tickTape[symbol]?.length) return;
+  tickTape[symbol] = digits.slice(-48).map((digit) => ({ digit, kind: 'seed' }));
+  persistTickTape();
+}
+
+function classifyTick(symbol, digit, before) {
+  const afterOpen = sim.state.openTrade;
+  const settled = sim.state.trades.length > before.trades ? sim.state.trades.at(-1) : null;
+  if (settled && settled.symbol === symbol) return settled.won ? 'final-win' : 'final-loss';
+  if (!before.open && afterOpen?.symbol === symbol && afterOpen.triggerDigit === digit) return 'trigger';
+  if (before.open?.symbol === symbol && afterOpen?.symbol === symbol && afterOpen.ticks.length > before.openTicks) {
+    return 'mid';
+  }
+  if (digit === 0 || digit === 9) {
+    if (sim.state.totalBlocked > before.blocked) return 'blocked';
+    return 'candidate';
+  }
+  return 'neutral';
+}
+
+function appendTickTape(symbol, digit, epoch, kind) {
+  tickTape[symbol] = [...(tickTape[symbol] ?? []), { digit, kind, epoch }].slice(-TAPE_LIMIT);
+  persistTickTape();
 }
 
 function setConn(state, label) {
@@ -64,6 +116,8 @@ function connect() {
       const symbol = msg.echo_req.ticks_history;
       const prices = msg.history.prices ?? [];
       sim.digits[symbol] = prices.slice(-1000).map((p) => digitFromQuote(symbol, p));
+      seedTickTape(symbol, sim.digits[symbol]);
+      if (sim.digits[symbol].length) lastDigit[symbol] = sim.digits[symbol].at(-1);
       queueRender();
       return;
     }
@@ -75,7 +129,14 @@ function connect() {
       if (seenTicks.size > 5000) seenTicks.clear();
       const digit = digitFromQuote(symbol, quote);
       lastDigit[symbol] = digit;
+      const before = {
+        open: sim.state.openTrade ? { ...sim.state.openTrade } : null,
+        openTicks: sim.state.openTrade?.ticks.length ?? 0,
+        trades: sim.state.trades.length,
+        blocked: sim.state.totalBlocked,
+      };
       const events = sim.onTick(symbol, digit, epoch);
+      appendTickTape(symbol, digit, epoch, classifyTick(symbol, digit, before));
       if (events.length) persist();
       queueRender();
     }
@@ -185,6 +246,95 @@ function renderProfitCurve(trades) {
   $('curveMax').textContent = `máx. ${signed(max)}`;
 }
 
+
+function tapeDigit(entry, isLatest = false) {
+  const labels = {
+    trigger: 'gatilho que abriu operação',
+    blocked: 'gatilho bloqueado pelo filtro',
+    candidate: 'possível gatilho 0 ou 9',
+    mid: 'tick intermediário da operação',
+    'final-win': 'tick final de vitória',
+    'final-loss': 'tick final de derrota',
+    seed: 'tick do histórico inicial',
+    neutral: 'tick',
+  };
+  return `<span class="tape-digit tape-${entry.kind}${isLatest ? ' tape-latest' : ''}" title="${labels[entry.kind] ?? 'tick'}">${entry.digit}</span>`;
+}
+
+function renderTickTape(analyses) {
+  const session = sim.state.session;
+  const open = sim.state.openTrade;
+  const symbol = open?.symbol
+    ?? session?.symbol
+    ?? SYMBOLS.map((item) => item.symbol).find((item) => analyses[item].eligible)
+    ?? 'R_10';
+  const analysis = analyses[symbol];
+  const entries = (tickTape[symbol] ?? []).slice(-48);
+  $('tickTapeTitle').textContent = `Ticks ao vivo — ${LABELS[symbol]}`;
+  $('tickTapeSub').textContent = open
+    ? `${open.side === 'over' ? 'Over 2' : 'Under 7'} aberto · stake ${money(open.stake)} · aguardando tick ${Math.min(open.ticks.length + 1, 3)}/3`
+    : !session
+      ? 'Monitorando a melhor volatilidade elegível. Inicie uma sessão para operar.'
+      : session.pendingSwitch
+        ? 'Aguardando uma volatilidade elegível pelo filtro.'
+        : session.paused
+          ? 'Sessão pausada: os ticks continuam aparecendo, sem novas entradas.'
+          : analysis.allowedSide === 'over'
+            ? 'Filtro permite Over 2: aguardando o dígito 9.'
+            : analysis.allowedSide === 'under'
+              ? 'Filtro permite Under 7: aguardando o dígito 0.'
+              : 'Filtro bloqueando entradas nesta volatilidade.';
+  $('tickTapeState').textContent = open
+    ? `${open.ticks.length}/3 ticks`
+    : session?.paused ? 'pausado' : session ? 'aguardando gatilho' : 'sem sessão';
+  $('tickTapeState').className = `pill ${open ? 'tape-state-open' : ''}`;
+
+  if (open) {
+    const slots = [0, 1, 2].map((index) => {
+      const digit = open.ticks[index];
+      return digit === undefined
+        ? `<span class="trade-slot trade-slot-empty" aria-label="tick ${index + 1} aguardando">?</span>`
+        : `<span class="trade-slot trade-slot-mid" aria-label="tick ${index + 1}: ${digit}">${digit}</span>`;
+    }).join('<span class="trade-slot-sep">·</span>');
+    $('openTradeVisual').innerHTML = `
+      <div class="open-trade-main">
+        <span class="open-trade-label">Operação aberta</span>
+        <strong>${open.side === 'over' ? 'Over 2' : 'Under 7'}</strong>
+        <span>${LABELS[open.symbol]} · stake ${money(open.stake)}</span>
+      </div>
+      <div class="open-trade-sequence" aria-label="Gatilho ${open.triggerDigit}, ${open.ticks.length} de 3 ticks recebidos">
+        <span class="tape-digit tape-trigger tape-sequence-digit">${open.triggerDigit}</span>
+        <span class="trade-arrow">→</span>${slots}
+        <span class="trade-count">${open.ticks.length}/3</span>
+      </div>`;
+  } else {
+    const last = sim.state.trades.at(-1);
+    $('openTradeVisual').innerHTML = last ? `
+      <div class="open-trade-main">
+        <span class="open-trade-label">Última operação</span>
+        <strong class="${last.won ? 'pos' : 'neg'}">${last.side === 'over' ? 'Over 2' : 'Under 7'} · ${last.won ? 'vitória' : 'derrota'}</strong>
+        <span>${LABELS[last.symbol]} · stake ${money(last.stake)} · ${signed(last.pnl)}</span>
+      </div>
+      <div class="open-trade-sequence">
+        <span class="tape-digit tape-trigger tape-sequence-digit">${last.triggerDigit}</span>
+        <span class="trade-arrow">→</span>
+        ${last.ticks.map((digit, index) => `<span class="trade-slot ${index === last.ticks.length - 1 ? (last.won ? 'trade-slot-win' : 'trade-slot-loss') : 'trade-slot-mid'}">${digit}</span>`).join('<span class="trade-slot-sep">·</span>')}
+        <span class="trade-count">3/3</span>
+      </div>` : `
+      <div class="open-trade-main">
+        <span class="open-trade-label">Operação</span>
+        <strong>Nenhuma aberta</strong>
+        <span>O gatilho azul e os 3 ticks aparecerão aqui.</span>
+      </div>`;
+  }
+
+  $('tickTape').innerHTML = entries.length
+    ? entries.map((entry, index) => tapeDigit(entry, index === entries.length - 1)).join('')
+    : '<span class="tape-empty">Aguardando ticks…</span>';
+  const wrap = $('tickTapeWrap');
+  requestAnimationFrame(() => { wrap.scrollLeft = wrap.scrollWidth; });
+}
+
 function render() {
   const { state } = sim;
   const session = state.session;
@@ -217,6 +367,8 @@ function render() {
   $('btnPause').disabled = !session;
   $('btnPause').textContent = session?.paused ? 'Retomar' : 'Pausar';
   $('btnEnd').disabled = !session;
+
+  renderTickTape(analyses);
 
   // Ranking das volatilidades
   $('rankingBody').innerHTML = SYMBOLS.map(({ symbol, label }) => {
@@ -391,6 +543,8 @@ $('btnReset').addEventListener('click', () => {
   if (sim.state.session) { alert('Encerre a sessão atual antes de zerar o histórico.'); return; }
   if (!confirm('Zerar sessões, operações e escada salvos neste aparelho?')) return;
   sim.resetAll();
+  tickTape = Object.fromEntries(SYMBOLS.map(({ symbol }) => [symbol, []]));
+  try { localStorage.removeItem(TAPE_STORAGE_KEY); } catch {}
   persist();
   render();
 });

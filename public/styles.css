@@ -323,3 +323,112 @@ main > *, .card, .table-wrap { min-width: 0; max-width: 100%; }
   .ladder-step { min-width: 68px; padding: 0.55rem 0.5rem; }
   .tick { width: 1.4rem; height: 1.4rem; }
 }
+
+
+/* Fita de ticks ao vivo: gatilho azul, intermediários neutros e final colorido. */
+.tick-tape-card { overflow: hidden; }
+.tick-tape-head { align-items: flex-start; }
+.tick-tape-head h2 { margin-bottom: 0.2rem; }
+.tick-tape-sub { margin: 0; color: var(--muted); font-size: 0.88rem; }
+.tape-state-open { color: #07130c; background: var(--gold-2); border-color: var(--gold-2); font-weight: 800; }
+.open-trade-visual {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  flex-wrap: wrap;
+  margin: 0.9rem 0;
+  padding: 0.8rem;
+  border: 1px dashed rgba(212,175,55,.65);
+  border-radius: 12px;
+  background: rgba(212,175,55,.06);
+}
+.open-trade-main { display: grid; gap: 0.12rem; min-width: 0; }
+.open-trade-main strong { font-size: 1.08rem; }
+.open-trade-main span:last-child { color: var(--muted); font-size: 0.86rem; }
+.open-trade-label { color: var(--gold-2); font-size: 0.72rem; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; }
+.open-trade-sequence { display: flex; align-items: center; gap: 0.35rem; font-variant-numeric: tabular-nums; }
+.trade-arrow, .trade-slot-sep { color: var(--muted); }
+.trade-count { margin-left: 0.35rem; color: var(--gold-2); font-weight: 800; }
+.trade-slot {
+  display: inline-grid;
+  place-items: center;
+  width: 2.35rem;
+  height: 2.35rem;
+  border-radius: 50%;
+  border: 1px solid var(--border);
+  background: #24231f;
+  color: var(--text);
+  font-size: 1.08rem;
+  font-weight: 850;
+}
+.trade-slot-empty { border-style: dashed; color: var(--muted); background: transparent; }
+.trade-slot-mid { color: var(--muted); }
+.trade-slot-win { color: #07130c; background: var(--green); border-color: var(--green); }
+.trade-slot-loss { color: #fff; background: var(--red); border-color: var(--red); }
+.tick-tape-wrap {
+  max-width: 100%;
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding: 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: radial-gradient(circle at 100% 50%, rgba(77,163,255,.12), transparent 34%), #0e0e0c;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: thin;
+}
+.tick-tape {
+  display: flex;
+  align-items: center;
+  gap: 0.42rem;
+  width: max-content;
+  min-width: 100%;
+  justify-content: flex-end;
+}
+.tape-digit {
+  flex: 0 0 auto;
+  display: inline-grid;
+  place-items: center;
+  width: 2.15rem;
+  height: 2.15rem;
+  border-radius: 50%;
+  border: 1px solid #39362b;
+  background: #211f1a;
+  color: #d8d0ba;
+  font-size: 1rem;
+  font-weight: 850;
+  font-variant-numeric: tabular-nums;
+}
+.tape-seed { opacity: .62; }
+.tape-candidate { color: #bcd9ff; border-color: rgba(77,163,255,.72); background: rgba(37,99,235,.16); }
+.tape-trigger { color: #fff; border-color: #7db8ff; background: #2563eb; box-shadow: 0 0 0 3px rgba(37,99,235,.24); }
+.tape-blocked {
+  color: #9fc8ff;
+  border-color: rgba(77,163,255,.55);
+  background: repeating-linear-gradient(135deg, rgba(37,99,235,.20) 0 5px, rgba(37,99,235,.05) 5px 10px);
+  text-decoration: line-through;
+  text-decoration-thickness: 2px;
+}
+.tape-mid { color: var(--text); border-color: #5a543f; background: #2a281f; }
+.tape-final-win { color: #07130c; border-color: var(--green); background: var(--green); box-shadow: 0 0 0 3px rgba(47,191,113,.22); }
+.tape-final-loss { color: #fff; border-color: var(--red); background: var(--red); box-shadow: 0 0 0 3px rgba(229,72,77,.22); }
+.tape-latest { outline: 2px solid rgba(240,212,122,.9); outline-offset: 2px; transform: scale(1.08); }
+.tape-sequence-digit { width: 2.35rem; height: 2.35rem; font-size: 1.08rem; }
+.tape-empty { color: var(--muted); padding: 0.45rem; }
+.tick-legend { display: flex; flex-wrap: wrap; gap: 0.55rem 0.9rem; margin-top: 0.65rem; color: var(--muted); font-size: 0.76rem; }
+.tick-legend span { display: inline-flex; align-items: center; gap: 0.32rem; }
+.legend-dot { width: 0.72rem; height: 0.72rem; border-radius: 50%; border: 1px solid var(--border); background: #2a281f; }
+.legend-trigger { background: #2563eb; border-color: #7db8ff; }
+.legend-blocked { background: repeating-linear-gradient(135deg, rgba(37,99,235,.55) 0 3px, transparent 3px 6px); border-color: #4da3ff; }
+.legend-win { background: var(--green); border-color: var(--green); }
+.legend-loss { background: var(--red); border-color: var(--red); }
+@media (max-width: 640px) {
+  .tick-tape-sub { font-size: 0.8rem; }
+  .open-trade-visual { gap: 0.65rem; padding: 0.7rem; }
+  .open-trade-sequence { width: 100%; }
+  .trade-slot, .tape-sequence-digit { width: 2.05rem; height: 2.05rem; font-size: 1rem; }
+  .tick-tape-wrap { padding: 0.6rem; }
+  .tick-tape { gap: 0.32rem; }
+  .tape-digit { width: 1.9rem; height: 1.9rem; font-size: 0.92rem; }
+  .tick-legend { gap: 0.45rem 0.65rem; font-size: 0.7rem; }
+}

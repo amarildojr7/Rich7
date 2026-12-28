@@ -12,7 +12,7 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="Rich7">
-  <link rel="stylesheet" href="styles.css?v=4">
+  <link rel="stylesheet" href="styles.css?v=5">
 </head>
 <body>
   <div class="banner" role="status">SIMULADOR • CONTA REAL DESCONECTADA</div>
@@ -47,6 +47,28 @@
         <button id="btnEnd" disabled>Encerrar</button>
       </div>
       <p class="hint">Stop win +US$ 2,00 · stop loss suave −US$ 15,00 · stake inicial US$ 3,00 · payout simulado 40,5%. A escada atravessa sessões até voltar para US$ 3.</p>
+    </section>
+
+
+    <section class="card span-all tick-tape-card" aria-label="Ticks ao vivo da volatilidade atual">
+      <div class="row between tick-tape-head">
+        <div>
+          <h2 id="tickTapeTitle">Ticks ao vivo</h2>
+          <p class="tick-tape-sub" id="tickTapeSub">Aguardando os primeiros dígitos…</p>
+        </div>
+        <span class="pill" id="tickTapeState">conectando</span>
+      </div>
+      <div class="open-trade-visual" id="openTradeVisual" aria-live="polite"></div>
+      <div class="tick-tape-wrap" id="tickTapeWrap">
+        <div class="tick-tape" id="tickTape" aria-label="Últimos dígitos recebidos, do mais antigo para o mais recente"></div>
+      </div>
+      <div class="tick-legend" aria-label="Legenda dos ticks">
+        <span><i class="legend-dot legend-trigger"></i>gatilho</span>
+        <span><i class="legend-dot legend-blocked"></i>bloqueado</span>
+        <span><i class="legend-dot legend-mid"></i>intermediário</span>
+        <span><i class="legend-dot legend-win"></i>final vitória</span>
+        <span><i class="legend-dot legend-loss"></i>final derrota</span>
+      </div>
     </section>
 
     <section class="card span-all" aria-label="Ranking das volatilidades">
@@ -161,6 +183,6 @@
     <p>Rich7 é só simulação. Nenhuma conta está conectada e nenhuma ordem é enviada.</p>
   </footer>
 
-  <script type="module" src="app.js?v=4"></script>
+  <script type="module" src="app.js?v=5"></script>
 </body>
 </html>

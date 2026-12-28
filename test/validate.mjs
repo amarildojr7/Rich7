@@ -53,12 +53,14 @@ check('estratégia sem rede/DOM', !/WebSocket|fetch\(|document\./.test(strategy)
 const sw = readFileSync(join(pub, 'sw.js'), 'utf8');
 check('service worker só same-origin', sw.includes('url.origin !== self.location.origin'));
 
-for (const id of ['qualityStats','qualityProgressBar','profitCurve','sideStatsBody','symbolStatsBody','stakeLadder','winrateBar']) {
+for (const id of ['qualityStats','qualityProgressBar','profitCurve','sideStatsBody','symbolStatsBody','stakeLadder','winrateBar','tickTape','openTradeVisual','tickTapeTitle']) {
   check(`index painel ${id}`, index.includes(`id="${id}"`));
 }
-check('index cache bust v4', index.includes('styles.css?v=4') && index.includes('app.js?v=4'));
+check('index cache bust v5', index.includes('styles.css?v=5') && index.includes('app.js?v=5'));
+check('index fita de ticks ao vivo', index.includes('Ticks ao vivo') && index.includes('tick-legend'));
 check('app curva/qualidade/escada', ['renderProfitCurve','sessionDrawdowns','stakeLadder','71,2%'].every((x) => app.includes(x)));
-check('service worker cache v4', sw.includes('rich7-shell-v4'));
+check('service worker cache v5', sw.includes('rich7-shell-v5'));
+check('app classifica ticks da fita', ['classifyTick','final-win','final-loss','blocked','TAPE_STORAGE_KEY'].every((x) => app.includes(x)));
 
 const server = readFileSync(join(root, 'server.mjs'), 'utf8');
 check('servidor exige RICH7_PASSWORD', server.includes('RICH7_PASSWORD'));
