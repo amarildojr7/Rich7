@@ -1,0 +1,14 @@
+{
+  "description": "Rich7 — site/PWA privado com o simulador da estratégia A (ticks públicos, conta real desconectada).",
+  "engines": {
+    "node": ">=18"
+  },
+  "name": "rich7-site",
+  "private": true,
+  "scripts": {
+    "start": "node server.mjs",
+    "test": "node --test \"test/*.test.mjs\" && node test/validate.mjs"
+  },
+  "type": "module",
+  "version": "0.1.0"
+}

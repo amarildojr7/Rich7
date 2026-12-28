@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Rich7 — Simulador</title>
+  <meta name="description" content="Rich7: simulador privado da estratégia A com ticks públicos. Conta real desconectada, sem ordens.">
+  <meta name="theme-color" content="#0a0a0a">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png">
+  <link rel="apple-touch-icon" sizes="180x180" href="icons/apple-touch-icon.png">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Rich7">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div class="banner" role="status">SIMULADOR • CONTA REAL DESCONECTADA</div>
+
+  <header class="top">
+    <img class="logo" src="icons/icon-192.png" alt="Ícone Rich7: número 7 preto e dourado sobre notas de dólar">
+    <div>
+      <h1>Rich7</h1>
+      <p class="sub">Estratégia A · filtro + rotação · sessões curtas</p>
+    </div>
+    <div class="conn" id="connStatus" data-state="connecting">conectando…</div>
+  </header>
+
+  <main>
+    <section class="card" aria-label="Painel da sessão">
+      <div class="row between">
+        <h2 id="sessionTitle">Nenhuma sessão ativa</h2>
+        <span class="pill" id="sessionState">parado</span>
+      </div>
+      <div class="grid stats">
+        <div><span class="k">PnL da sessão</span><strong id="statSessionPnl">US$ 0,00</strong></div>
+        <div><span class="k">PnL do dia</span><strong id="statDayPnl">US$ 0,00</strong></div>
+        <div><span class="k">Stake atual</span><strong id="statStake">US$ 3,00</strong></div>
+        <div><span class="k">Ciclo</span><strong id="statCycle">US$ 0,00</strong></div>
+        <div><span class="k">Volatilidade</span><strong id="statSymbol">—</strong></div>
+        <div><span class="k">Operações</span><strong id="statOps">0W / 0L</strong></div>
+      </div>
+      <p class="open-trade" id="openTrade" hidden></p>
+      <div class="row actions">
+        <button id="btnStart" class="primary">Iniciar sessão</button>
+        <button id="btnPause" disabled>Pausar</button>
+        <button id="btnEnd" disabled>Encerrar</button>
+      </div>
+      <p class="hint">Stop win +US$ 2,00 · stop loss suave −US$ 15,00 · stake inicial US$ 3,00 · payout simulado 40,5%. A escada atravessa sessões até voltar para US$ 3.</p>
+    </section>
+
+    <section class="card" aria-label="Ranking das volatilidades">
+      <h2>Volatilidades agora</h2>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>Índice</th><th>Líder</th><th>Lado</th><th>Força</th><th>Último dígito</th><th></th></tr>
+          </thead>
+          <tbody id="rankingBody"></tbody>
+        </table>
+      </div>
+      <h3 id="distTitle">Distribuição (últimos 1.000 ticks)</h3>
+      <div class="dist" id="distBars" aria-label="Distribuição de dígitos"></div>
+    </section>
+
+    <section class="card" aria-label="Resumo do teste">
+      <h2>Resumo do teste</h2>
+      <div class="grid stats" id="summaryStats"></div>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Recorte</th><th>Ops</th><th>Acerto</th><th>PnL</th></tr></thead>
+          <tbody id="breakdownBody"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="card" aria-label="Histórico de sessões">
+      <div class="row between">
+        <h2>Sessões</h2>
+        <div class="row">
+          <button id="btnCsv" class="ghost">Exportar CSV</button>
+          <button id="btnReset" class="ghost danger">Zerar histórico</button>
+        </div>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>#</th><th>Início</th><th>Índice</th><th>Ops</th><th>Stake máx.</th><th>PnL</th><th>Fim</th></tr></thead>
+          <tbody id="sessionsBody"></tbody>
+        </table>
+      </div>
+      <p class="hint" id="sessionsEmpty">Nenhuma sessão fechada ainda neste aparelho.</p>
+    </section>
+
+    <section class="card" aria-label="Operações recentes">
+      <h2>Operações recentes</h2>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Hora</th><th>Índice</th><th>Lado</th><th>Stake</th><th>Ticks</th><th>Final</th><th>PnL</th></tr></thead>
+          <tbody id="tradesBody"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="card" aria-label="Registro de eventos">
+      <h2>Eventos</h2>
+      <ul class="events" id="eventsList"></ul>
+    </section>
+
+    <section class="card" aria-label="Como funciona">
+      <h2>Como funciona</h2>
+      <ul class="rules">
+        <li>Após o dígito <strong>9</strong>, entra <strong>Over 2</strong>; após o <strong>0</strong>, entra <strong>Under 7</strong>. Contrato de 3 ticks, uma operação por vez.</li>
+        <li>Filtro percentual (últimos 1.000 ticks): líder 0/1/2 só permite Under; líder 7/8/9 só permite Over; líder 3–6 ou empate bloqueia.</li>
+        <li>Começa na volatilidade de maior força do gatilho (10/25/50/75). Reavalia após 2 vitórias limpas; troca e põe em quarentena (só nesta sessão) após 2 derrotas seguidas ou 2+ nas últimas 5.</li>
+        <li>Derrota dobra a stake; vitória divide por dois. Vitória a partir de US$ 24 desce e repete a stake uma vez na recuperação.</li>
+        <li>Ticks públicos da Deriv, sem login e sem ordens. O simulador só roda com a página aberta; o histórico fica salvo neste aparelho.</li>
+      </ul>
+      <p class="hint">Instalar no iPhone: abrir este endereço HTTPS no Safari → Compartilhar → Adicionar à Tela de Início.</p>
+    </section>
+  </main>
+
+  <footer>
+    <p>Rich7 é só simulação. Nenhuma conta está conectada e nenhuma ordem é enviada.</p>
+  </footer>
+
+  <script type="module" src="app.js"></script>
+</body>
+</html>

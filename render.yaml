@@ -1,0 +1,15 @@
+# Blueprint opcional para Render (Web Service Node).
+# A senha é pedida na criação e fica só no Render (sync: false).
+services:
+  - type: web
+    name: rich7
+    runtime: node
+    plan: free
+    buildCommand: "true"
+    startCommand: "node server.mjs"
+    healthCheckPath: /healthz
+    envVars:
+      - key: RICH7_USER
+        value: antonio
+      - key: RICH7_PASSWORD
+        sync: false
