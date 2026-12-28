@@ -175,3 +175,56 @@ test('resumo agrega sessões, operações e recortes', () => {
   assert.equal(summary.bySide.over.ops, 2);
   assert.equal(summary.bySymbol.R_10.ops, 2);
 });
+
+test('configurações migram defaults, persistem e respeitam stake máxima', () => {
+  const old = simWithLeaders({ R_10: 9, R_25: 5, R_50: 5, R_75: 5 });
+  const restoredOld = new Simulator({ restored: old.state });
+  assert.equal(restoredOld.settings.initialStake, 3);
+  assert.equal(restoredOld.settings.maxStake, 100000);
+
+  const sim = simWithLeaders({ R_10: 9, R_25: 5, R_50: 5, R_75: 5 });
+  sim.updateSettings({ initialStake: 1, payoutPct: 50, stopWin: 0.67, stopLoss: 5, maxStake: 8, repeatThresholdStake: 4 });
+  assert.equal(sim.state.stake, 1); // escada zerada fora de sessão assume nova inicial
+  const restored = new Simulator({ restored: sim.serialize() });
+  assert.equal(restored.settings.payoutPct, 50);
+  assert.equal(restored.settings.maxStake, 8);
+  assert.equal(nextLadderAfterResult({ repeatPending: false, repeatArmed: false }, false, 8, restored.settings).stake, 8);
+});
+
+test('payout da entrada é preservado e stops novos valem na próxima sessão', () => {
+  const sim = simWithLeaders({ R_10: 9, R_25: 5, R_50: 5, R_75: 5 });
+  sim.startSession();
+  feed(sim, 'R_10', [9]);
+  sim.updateSettings({ payoutPct: 100, stopWin: 99, stopLoss: 99 });
+  feed(sim, 'R_10', [3, 3, 3]);
+  assert.equal(sim.state.trades[0].pnl, 1.215); // payout antigo da entrada
+  assert.equal(sim.state.session.stopWin, 2);
+  sim.endSessionManually();
+  sim.startSession();
+  assert.equal(sim.state.session.stopWin, 99);
+});
+
+test('troca manual e reiniciar escada preservam histórico', () => {
+  const sim = simWithLeaders({ R_10: 9, R_25: 5, R_50: 0, R_75: 5 });
+  sim.startSession();
+  const first = sim.state.session.symbol;
+  const other = first === 'R_10' ? 'R_50' : 'R_10';
+  sim.changeSymbol(other);
+  assert.equal(sim.state.session.symbol, other);
+  assert.deepEqual(sim.state.session.quarantined, []);
+  sim.state.stake = 24; sim.state.cyclePnl = -21;
+  sim.endSessionManually();
+  assert.equal(sim.state.sessions.length, 1);
+  sim.resetLadder();
+  assert.equal(sim.state.stake, 3);
+  assert.equal(sim.state.cyclePnl, 0);
+  assert.equal(sim.state.sessions.length, 1);
+});
+
+test('primeira entrada guarda força do gatilho na sessão e operação', () => {
+  const sim = simWithLeaders({ R_10: 9, R_25: 5, R_50: 5, R_75: 5 });
+  sim.startSession();
+  feed(sim, 'R_10', [9, 3, 3, 3]);
+  assert.ok(sim.state.session.firstTriggerStrength > 0);
+  assert.equal(sim.state.trades[0].triggerStrength, sim.state.session.firstTriggerStrength);
+});

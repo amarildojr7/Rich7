@@ -53,13 +53,13 @@ check('estratégia sem rede/DOM', !/WebSocket|fetch\(|document\./.test(strategy)
 const sw = readFileSync(join(pub, 'sw.js'), 'utf8');
 check('service worker só same-origin', sw.includes('url.origin !== self.location.origin'));
 
-for (const id of ['qualityStats','qualityProgressBar','profitCurve','sideStatsBody','symbolStatsBody','stakeLadder','winrateBar','tickTape','openTradeVisual','tickTapeTitle']) {
+for (const id of ['sessionStatusStats','miniRanking','lastEvaluation','currentPrice','currentDigit','sessionsSummary','qualityStats','qualityStrengthBody','qualityInitialSymbolBody','qualityPeriodBody','qualityDemandingBody','dayHistoryStats','sessionHistoryStats','summaryStats','sampleStatsBody','profitCurve','segmentStats','rankingBody','distBars','sideStatsBody','symbolStatsBody','settingsForm','btnResetLadder','btnCsvTrades','btnCsvSessions','stakeLadder','winrateBar','tickTape','openTradeVisual','tickTapeTitle']) {
   check(`index painel ${id}`, index.includes(`id="${id}"`));
 }
-check('index cache bust v6', index.includes('styles.css?v=6') && index.includes('app.js?v=6'));
+check('index cache bust v7', index.includes('styles.css?v=7') && index.includes('app.js?v=7'));
 check('index fita de ticks ao vivo', index.includes('Ticks ao vivo') && index.includes('tick-legend'));
-check('app curva/qualidade/escada', ['renderProfitCurve','sessionDrawdowns','stakeLadder','71,2%'].every((x) => app.includes(x)));
-check('service worker cache v6', sw.includes('rich7-shell-v6'));
+check('app curva/qualidade/escada', ['renderProfitCurve','sessionMetrics','stakeLadder','breakeven'].every((x) => app.includes(x)));
+check('service worker cache v7', sw.includes('rich7-shell-v7') && sw.includes('styles.css?v=7') && sw.includes('app.js?v=7'));
 check('app classifica ticks da fita', ['classifyTick','final-win','final-loss','blocked','TAPE_STORAGE_KEY'].every((x) => app.includes(x)));
 
 const server = readFileSync(join(root, 'server.mjs'), 'utf8');
@@ -70,7 +70,11 @@ for (const file of ['README.md', 'package.json', '.env.example', 'Dockerfile']) 
   check(`arquivo ${file} existe`, existsSync(join(root, file)));
 }
 
-check('ranking volatilidades logo após ticks', index.indexOf('Ticks ao vivo') < index.indexOf('Volatilidades agora') && index.indexOf('Volatilidades agora') < index.indexOf('Distribuição (últimos 1.000 ticks)') && index.indexOf('Distribuição (últimos 1.000 ticks)') < index.indexOf('Resumo do teste'));
+check('ordem layout protótipo', ['Status da sessão','Ticks ao vivo','Sessões da estratégia A','Qualidade e risco das sessões','Histórico — dia × sessão','Total do teste','Escada de stakes','Curva de lucro','Melhor volatilidade / segmento','Distribuição do último dígito','aria-label="Estatísticas por volatilidade"','aria-label="Estatísticas por tipo Over e Under"','Configurações da estratégia A','Escada / histórico','Eventos'].every((label, i, arr) => i === 0 || index.indexOf(arr[i - 1]) < index.indexOf(label)));
+check('configurações editáveis no index', ['settingInitialStake','settingPayoutPct','settingStopWin','settingStopLoss','settingMaxStake','settingRepeatThreshold'].every((id) => index.includes(`id="${id}"`)));
+check('app renderização leve/pesada e listas limitadas', ['renderLive','renderHeavy','visibleLimits','btnMoreSessions','btnMoreTrades','btnMoreEvents'].every((x) => app.includes(x)));
+check('app CSV operações/sessões e troca manual', ['rich7-operacoes.csv','rich7-sessoes.csv','data-manual-symbol','changeSymbol','resetLadder'].every((x) => app.includes(x)));
+check('estratégia configurações seguras', ['normalizeSettings','updateSettings','maxStake','firstTriggerStrength','lastEvaluation'].every((x) => strategy.includes(x)));
 
 if (failures) {
   console.error(`\n${failures} validação(ões) falharam`);

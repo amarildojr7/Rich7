@@ -22,9 +22,39 @@ export const DEFAULT_SETTINGS = Object.freeze({
   payoutPct: 40.5,
   stopWin: 2,
   stopLoss: 15, // suave: a operação pode fechar abaixo de -15
+  maxStake: 100000,
   repeatThresholdStake: 24, // vitória a partir daqui arma a repetição
   distributionWindow: 1000,
 });
+
+const finitePositive = (value, fallback) => {
+  const n = Number(value);
+  return Number.isFinite(n) && n > 0 ? n : fallback;
+};
+
+// Migra configurações antigas/ausentes para os defaults atuais e impõe
+// limites seguros sem descartar histórico nem estado da escada.
+export function normalizeSettings(input = {}) {
+  const initialStake = finitePositive(input.initialStake, DEFAULT_SETTINGS.initialStake);
+  const payoutRaw = Number(input.payoutPct);
+  const payoutPct = Number.isFinite(payoutRaw) && payoutRaw > 0 && payoutRaw <= 200
+    ? payoutRaw : DEFAULT_SETTINGS.payoutPct;
+  const maxStake = Math.max(initialStake, finitePositive(input.maxStake, DEFAULT_SETTINGS.maxStake));
+  return {
+    initialStake,
+    payoutPct,
+    stopWin: finitePositive(input.stopWin, DEFAULT_SETTINGS.stopWin),
+    stopLoss: finitePositive(input.stopLoss, DEFAULT_SETTINGS.stopLoss),
+    maxStake,
+    repeatThresholdStake: Math.max(
+      initialStake,
+      finitePositive(input.repeatThresholdStake, DEFAULT_SETTINGS.repeatThresholdStake),
+    ),
+    distributionWindow: Math.max(10, Math.floor(finitePositive(
+      input.distributionWindow, DEFAULT_SETTINGS.distributionWindow,
+    ))),
+  };
+}
 
 export function digitFromQuote(symbol, quote) {
   const decimals = DECIMALS[symbol];
@@ -97,7 +127,11 @@ export function isBadSequence(segmentResults) {
 // repete a stake uma vez antes de retomar a descida normal.
 export function nextLadderAfterResult(ladder, won, stakeUsed, settings = DEFAULT_SETTINGS) {
   if (!won) {
-    return { stake: stakeUsed * 2, repeatPending: false, repeatArmed: false };
+    return {
+      stake: Math.min(stakeUsed * 2, settings.maxStake ?? DEFAULT_SETTINGS.maxStake),
+      repeatPending: false,
+      repeatArmed: false,
+    };
   }
   if (stakeUsed >= settings.repeatThresholdStake) {
     return { stake: stakeUsed / 2, repeatPending: true, repeatArmed: false };
@@ -128,11 +162,12 @@ const round3 = (n) => Math.round(n * 1000) / 1000;
 
 export class Simulator {
   constructor({ settings = {}, seedDigits = {}, restored = null } = {}) {
-    this.settings = { ...DEFAULT_SETTINGS, ...settings };
+    this.settings = normalizeSettings({ ...(restored?.settings ?? {}), ...settings });
     this.digits = Object.fromEntries(
       SYMBOL_ORDER.map((s) => [s, [...(seedDigits[s] ?? [])].slice(-this.settings.distributionWindow)]),
     );
-    this.state = restored ?? {
+    const { settings: _restoredSettings, ...restoredState } = restored ?? {};
+    this.state = {
       stake: this.settings.initialStake,
       cyclePnl: 0,
       repeatPending: false,
@@ -145,7 +180,23 @@ export class Simulator {
       nextSessionId: 1,
       nextTradeId: 1,
       totalBlocked: 0,
+      lastEvaluation: null,
+      ...restoredState,
     };
+    this.state.sessions ??= [];
+    this.state.trades ??= [];
+    this.state.events ??= [];
+    this.state.totalBlocked ??= 0;
+    this.state.lastEvaluation ??= null;
+    if (this.state.session) {
+      this.state.session.quarantined ??= [];
+      this.state.session.segmentResults ??= [];
+      this.state.session.segmentCleanWins ??= 0;
+      this.state.session.blocked ??= 0;
+      this.state.session.initialStake ??= this.settings.initialStake;
+      this.state.session.stopWin ??= this.settings.stopWin;
+      this.state.session.stopLoss ??= this.settings.stopLoss;
+    }
     // Operação aberta não sobrevive a recarregar a página: os ticks do
     // intervalo foram perdidos, então ela é anulada sem mexer na escada.
     if (this.state.openTrade) {
@@ -155,7 +206,61 @@ export class Simulator {
   }
 
   serialize() {
-    return JSON.parse(JSON.stringify(this.state));
+    return JSON.parse(JSON.stringify({ ...this.state, settings: this.settings }));
+  }
+
+  // Salva configurações sem quebrar uma operação/sessão em andamento:
+  // payout vale para a próxima entrada; stops e stake inicial valem para a
+  // próxima sessão; teto/repetição valem no próximo resultado. Se a escada
+  // está zerada fora de sessão, ela já assume a nova stake inicial.
+  updateSettings(patch = {}) {
+    const previous = this.settings;
+    const next = normalizeSettings({ ...previous, ...patch });
+    if (next.maxStake < this.state.stake) next.maxStake = this.state.stake;
+    this.settings = next;
+    if (!this.state.session && !this.state.openTrade
+      && this.state.cyclePnl === 0 && this.state.stake === previous.initialStake) {
+      this.state.stake = next.initialStake;
+    }
+    return [this.#event(
+      'settings',
+      `Configurações salvas: stake inicial US$ ${next.initialStake.toFixed(2)}, payout ${next.payoutPct.toFixed(1)}%, stop win +US$ ${next.stopWin.toFixed(2)}, stop loss suave −US$ ${next.stopLoss.toFixed(2)}, stake máxima US$ ${next.maxStake.toFixed(2)}, repetição a partir de US$ ${next.repeatThresholdStake.toFixed(2)}.`,
+    )];
+  }
+
+  resetLadder() {
+    if (this.state.session || this.state.openTrade) return [];
+    this.state.stake = this.settings.initialStake;
+    this.state.cyclePnl = 0;
+    this.state.repeatPending = false;
+    this.state.repeatArmed = false;
+    return [this.#event('ladder_reset', `Escada reiniciada manualmente para US$ ${this.settings.initialStake.toFixed(2)}; histórico preservado.`)];
+  }
+
+  // Troca manual de volatilidade (decisão do Antônio): não entra em
+  // quarentena, não mexe em stake/ciclo e só acontece sem operação aberta.
+  changeSymbol(symbol) {
+    const session = this.state.session;
+    if (!session || this.state.openTrade || !SYMBOL_ORDER.includes(symbol)) return [];
+    if (session.quarantined.includes(symbol)) return [];
+    const from = session.symbol;
+    if (from === symbol && !session.pendingSwitch) return [];
+    session.symbol = symbol;
+    if (!session.startSymbol) session.startSymbol = symbol;
+    session.pendingSwitch = null;
+    session.segmentResults = [];
+    session.segmentCleanWins = 0;
+    const analysis = analyzeDistribution(this.digits[symbol]);
+    const side = analysis.allowedSide === 'over' ? 'só Over 2'
+      : analysis.allowedSide === 'under' ? 'só Under 7' : 'filtro bloqueando';
+    const strength = analysis.triggerStrength === null ? 'sem força elegível'
+      : `força ${(analysis.triggerStrength * 100).toFixed(1)}%`;
+    this.state.lastEvaluation = {
+      at: new Date().toISOString(),
+      symbol,
+      message: `Troca manual ${from ? LABELS[from] : '—'} → ${LABELS[symbol]} (${strength}, ${side}). Stake, ciclo e repetição carregados.`,
+    };
+    return [this.#event('manual_symbol_change', this.state.lastEvaluation.message)];
   }
 
   analyses() {
@@ -194,15 +299,29 @@ export class Simulator {
       endAfterSettle: false,
       stopWin: this.settings.stopWin,
       stopLoss: this.settings.stopLoss,
+      initialStake: this.settings.initialStake,
+      payoutPct: this.settings.payoutPct,
+      maxStakeSetting: this.settings.maxStake,
+      repeatThresholdStake: this.settings.repeatThresholdStake,
+      firstTriggerStrength: null,
+      firstEntryAt: null,
       cyclePnlAtStart: this.state.cyclePnl,
     };
     if (!best) {
       this.state.session.pendingSwitch = 'select';
-      events.push(this.#event('session_wait', `Sessão ${this.state.session.id} aguardando volatilidade elegível pelo filtro.`));
+      this.state.lastEvaluation = {
+        at: now.toISOString(), symbol: null,
+        message: `Sessão ${this.state.session.id} aguardando volatilidade elegível pelo filtro percentual.`,
+      };
+      events.push(this.#event('session_wait', this.state.lastEvaluation.message));
     } else {
+      this.state.lastEvaluation = {
+        at: now.toISOString(), symbol: best.symbol,
+        message: `Início da sessão ${this.state.session.id}: melhor volatilidade ${LABELS[best.symbol]} (força ${(best.analysis.triggerStrength * 100).toFixed(1)}%, líder ${best.analysis.leader} com ${best.analysis.leaderPct.toFixed(1)}%, só ${best.analysis.allowedSide === 'over' ? 'Over 2' : 'Under 7'}).`,
+      };
       events.push(this.#event(
         'session_start',
-        `Sessão ${this.state.session.id} iniciada em ${LABELS[best.symbol]} (força ${(best.analysis.triggerStrength * 100).toFixed(1)}%, só ${best.analysis.allowedSide === 'over' ? 'Over 2' : 'Under 7'}) com stake de US$ ${this.state.stake.toFixed(2)}.`,
+        `${this.state.lastEvaluation.message} Stake de US$ ${this.state.stake.toFixed(2)}.`,
       ));
     }
     return events;
@@ -234,7 +353,7 @@ export class Simulator {
     session.endReason = reason;
     session.nextStake = this.state.stake;
     session.cyclePnlAtEnd = this.state.cyclePnl;
-    const { segmentResults, segmentCleanWins, pendingSwitch, paused, endAfterSettle, ...record } = session;
+    const { pendingSwitch, paused, endAfterSettle, ...record } = session;
     this.state.sessions.push(record);
     this.state.session = null;
     const label = reason === 'stop_win' ? 'stop win' : reason === 'stop_loss' ? 'stop loss' : 'manual';
@@ -256,23 +375,33 @@ export class Simulator {
     session.pendingSwitch = null;
     session.segmentResults = [];
     session.segmentCleanWins = 0;
+    const side = best.analysis.allowedSide === 'over' ? 'só Over 2' : 'só Under 7';
     if (reason === 'select') {
-      return [this.#event('session_start', `Sessão ${session.id} começou em ${LABELS[best.symbol]} (força ${(best.analysis.triggerStrength * 100).toFixed(1)}%).`)];
+      this.state.lastEvaluation = {
+        at: new Date().toISOString(), symbol: best.symbol,
+        message: `Sessão ${session.id} começou em ${LABELS[best.symbol]} (força ${(best.analysis.triggerStrength * 100).toFixed(1)}%, ${side}).`,
+      };
+      return [this.#event('session_start', this.state.lastEvaluation.message)];
     }
     if (from === best.symbol) {
-      return [this.#event('rotation_stay', `Reavaliação: ${LABELS[best.symbol]} continua a melhor fora da quarentena — permanece nela.`)];
+      this.state.lastEvaluation = {
+        at: new Date().toISOString(), symbol: best.symbol,
+        message: `Reavaliação: ${LABELS[best.symbol]} continua a melhor fora da quarentena (força ${(best.analysis.triggerStrength * 100).toFixed(1)}%, ${side}) — permanece nela.`,
+      };
+      return [this.#event('rotation_stay', this.state.lastEvaluation.message)];
     }
-    return [this.#event(
-      'rotation',
-      `Troca ${from ? LABELS[from] : '—'} → ${LABELS[best.symbol]} (força ${(best.analysis.triggerStrength * 100).toFixed(1)}%, só ${best.analysis.allowedSide === 'over' ? 'Over 2' : 'Under 7'}). Stake e ciclo carregados.`,
-    )];
+    this.state.lastEvaluation = {
+      at: new Date().toISOString(), symbol: best.symbol,
+      message: `Troca ${from ? LABELS[from] : '—'} → ${LABELS[best.symbol]} (força ${(best.analysis.triggerStrength * 100).toFixed(1)}%, ${side}). Stake, ciclo e repetição carregados.`,
+    };
+    return [this.#event('rotation', this.state.lastEvaluation.message)];
   }
 
   #settle(finalDigit) {
     const trade = this.state.openTrade;
     const session = this.state.session;
     const won = trade.side === 'over' ? finalDigit > trade.barrier : finalDigit < trade.barrier;
-    const pnl = won ? round3(trade.stake * (this.settings.payoutPct / 100)) : -trade.stake;
+    const pnl = won ? round3(trade.stake * ((trade.payoutPct ?? this.settings.payoutPct) / 100)) : -trade.stake;
     const record = {
       ...trade,
       id: this.state.nextTradeId++,
@@ -291,7 +420,7 @@ export class Simulator {
     session.maxStake = Math.max(session.maxStake, trade.stake);
     if (won) session.wins += 1; else session.losses += 1;
     session.segmentResults.push(won);
-    if (won && trade.stake === this.settings.initialStake) session.segmentCleanWins += 1;
+    if (won && trade.stake === (session.initialStake ?? this.settings.initialStake)) session.segmentCleanWins += 1;
 
     this.state.cyclePnl = round3(this.state.cyclePnl + pnl);
     const ladder = nextLadderAfterResult(
@@ -305,7 +434,7 @@ export class Simulator {
     this.state.repeatArmed = ladder.repeatArmed;
     // Escada de volta à stake inicial: ciclo fechado, PnL do ciclo zera
     // para o próximo (o resultado fica no histórico da sessão/dia).
-    if (won && this.state.stake === this.settings.initialStake) this.state.cyclePnl = 0;
+    if (won && this.state.stake <= this.settings.initialStake) this.state.cyclePnl = 0;
 
     const events = [this.#event(
       won ? 'trade_win' : 'trade_loss',
@@ -319,10 +448,11 @@ export class Simulator {
     if (isBadSequence(session.segmentResults)) {
       if (!session.quarantined.includes(session.symbol)) session.quarantined.push(session.symbol);
       session.pendingSwitch = 'bad';
-      events.push(this.#event(
-        'quarantine',
-        `Sequência ruim em ${LABELS[session.symbol]}: quarentena até o fim desta sessão. Trocando para a melhor fora da quarentena.`,
-      ));
+      this.state.lastEvaluation = {
+        at: new Date().toISOString(), symbol: session.symbol,
+        message: `Sequência ruim em ${LABELS[session.symbol]}: quarentena até o fim desta sessão. Trocando para a melhor fora da quarentena.`,
+      };
+      events.push(this.#event('quarantine', this.state.lastEvaluation.message));
       events.push(...this.#trySwitch());
     } else if (session.segmentCleanWins >= 2) {
       session.pendingSwitch = 'clean';
@@ -364,11 +494,21 @@ export class Simulator {
       side: trigger.side,
       barrier: trigger.barrier,
       stake: this.state.stake,
+      payoutPct: this.settings.payoutPct,
       triggerDigit: digit,
       triggerEpoch: epoch,
+      triggerStrength: analysis.triggerStrength,
+      filterLeader: analysis.leader,
+      filterLeaderPct: analysis.leaderPct,
+      filterAllowedSide: analysis.allowedSide,
+      filterSampleSize: analysis.total,
       ticks: [],
       openedAt: new Date().toISOString(),
     };
+    if (session.firstTriggerStrength === null || session.firstTriggerStrength === undefined) {
+      session.firstTriggerStrength = analysis.triggerStrength;
+      session.firstEntryAt = this.state.openTrade.openedAt;
+    }
     return [this.#event(
       'trade_open',
       `Entrada ${trigger.side === 'over' ? 'Over 2' : 'Under 7'} em ${LABELS[symbol]} com stake de US$ ${this.state.stake.toFixed(2)} (gatilho ${digit}).`,
@@ -380,6 +520,7 @@ export class Simulator {
     const trades = this.state.trades;
     const today = new Date().toDateString();
     const todaySessions = sessions.filter((s) => new Date(s.startedAt).toDateString() === today);
+    const todayTrades = trades.filter((t) => new Date(t.settledAt).toDateString() === today);
     const sum = (list, key) => round2(list.reduce((a, x) => a + (x[key] ?? 0), 0));
     const bySymbol = {};
     const bySide = { over: { ops: 0, wins: 0, pnl: 0 }, under: { ops: 0, wins: 0, pnl: 0 } };
@@ -403,8 +544,13 @@ export class Simulator {
       wagered: sum(trades, 'stake'),
       maxStake: trades.reduce((a, t) => Math.max(a, t.stake), 0),
       blocked: this.state.totalBlocked,
+      manualSessions: sessions.filter((s) => s.endReason === 'manual').length,
       todaySessions: todaySessions.length,
-      todayPnl: sum(todaySessions, 'pnl') + (this.state.session ? this.state.session.pnl : 0),
+      todayOps: todayTrades.length,
+      todayWins: todayTrades.filter((t) => t.won).length,
+      todayLosses: todayTrades.filter((t) => !t.won).length,
+      todayWagered: sum(todayTrades, 'stake'),
+      todayPnl: sum(todayTrades, 'pnl'),
       bySymbol,
       bySide,
     };

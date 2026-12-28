@@ -12,7 +12,7 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="Rich7">
-  <link rel="stylesheet" href="styles.css?v=6">
+  <link rel="stylesheet" href="styles.css?v=7">
 </head>
 <body>
   <div class="banner" role="status">SIMULADOR • CONTA REAL DESCONECTADA</div>
@@ -46,11 +46,21 @@
         <button id="btnPause" disabled>Pausar</button>
         <button id="btnEnd" disabled>Encerrar</button>
       </div>
-      <p class="hint">Stop win +US$ 2,00 · stop loss suave −US$ 15,00 · stake inicial US$ 3,00 · payout simulado 40,5%. A escada atravessa sessões até voltar para US$ 3.</p>
+      <p class="hint" id="settingsSummary">Stop win +US$ 2,00 · stop loss suave −US$ 15,00 · stake inicial US$ 3,00 · payout simulado 40,5%. A escada atravessa sessões até voltar para a stake inicial.</p>
     </section>
 
 
-    <section class="card span-all tick-tape-card" aria-label="Ticks ao vivo da volatilidade atual">
+    <section class="card span-all" aria-label="Status da sessão e filtro percentual">
+      <div class="row between"><h2>Status da sessão</h2><span class="pill" id="filterState">filtro percentual ativo</span></div>
+      <div class="grid stats" id="sessionStatusStats"></div>
+      <div class="mini-ranking" id="miniRanking" aria-label="Percentuais atuais das volatilidades"></div>
+      <div class="evaluation-box">
+        <span class="open-trade-label">Última avaliação</span>
+        <p id="lastEvaluation">Ainda sem avaliação nesta abertura. Inicie uma sessão para escolher a melhor volatilidade.</p>
+      </div>
+    </section>
+
+    <section class="card span-all tick-tape-card" aria-label="Índice atual e ticks ao vivo">
       <div class="row between tick-tape-head">
         <div>
           <h2 id="tickTapeTitle">Ticks ao vivo</h2>
@@ -58,47 +68,40 @@
         </div>
         <span class="pill" id="tickTapeState">conectando</span>
       </div>
+      <div class="current-market">
+        <div><span class="k">Índice / volatilidade atual</span><strong id="currentSymbol">—</strong></div>
+        <div><span class="k">Preço atual</span><strong id="currentPrice">—</strong></div>
+        <div class="big-digit-wrap"><span class="k">Último dígito</span><strong class="big-digit" id="currentDigit">—</strong></div>
+        <div><span class="k">Aguardando</span><strong id="waitingFor">—</strong></div>
+        <div><span class="k">Próxima stake</span><strong id="nextStake">US$ 3,00</strong></div>
+      </div>
       <div class="open-trade-visual" id="openTradeVisual" aria-live="polite"></div>
       <div class="tick-tape-wrap" id="tickTapeWrap">
         <div class="tick-tape" id="tickTape" aria-label="Últimos dígitos recebidos, do mais antigo para o mais recente"></div>
       </div>
       <div class="tick-legend" aria-label="Legenda dos ticks">
-        <span><i class="legend-dot legend-trigger"></i>gatilho</span>
+        <span><i class="legend-dot legend-trigger"></i>gatilho azul</span>
         <span><i class="legend-dot legend-blocked"></i>bloqueado</span>
-        <span><i class="legend-dot legend-mid"></i>intermediário</span>
-        <span><i class="legend-dot legend-win"></i>final vitória</span>
-        <span><i class="legend-dot legend-loss"></i>final derrota</span>
+        <span><i class="legend-dot legend-mid"></i>intermediário neutro</span>
+        <span><i class="legend-dot legend-win"></i>final verde</span>
+        <span><i class="legend-dot legend-loss"></i>final vermelho</span>
       </div>
     </section>
 
-    <section class="card span-all" aria-label="Ranking das volatilidades">
-      <h2>Volatilidades agora</h2>
+    <section class="card span-all" aria-label="Sessões da estratégia A">
+      <div class="row between"><h2>Sessões da estratégia A</h2><span class="pill" id="sessionsCountPill">0 sessões</span></div>
+      <div class="grid stats" id="sessionsSummary"></div>
       <div class="table-wrap">
         <table>
-          <thead>
-            <tr><th>Índice</th><th>Líder</th><th>Lado</th><th>Força</th><th>Último dígito</th><th></th></tr>
-          </thead>
-          <tbody id="rankingBody"></tbody>
+          <thead><tr><th>#</th><th>Data/hora</th><th>Duração</th><th>Ops V/P</th><th>Apostado</th><th>Stake inicial/máx./próxima</th><th>Volatilidade inicial → final</th><th>Ciclo</th><th>Bloqueados</th><th>Quarentena</th><th>PnL</th><th>Fim</th></tr></thead>
+          <tbody id="sessionsBody"></tbody>
         </table>
       </div>
+      <p class="hint" id="sessionsEmpty">Nenhuma sessão fechada ainda neste aparelho.</p>
+      <button id="btnMoreSessions" class="ghost show-more" hidden>Mostrar mais sessões</button>
     </section>
 
-    <section class="card span-all" aria-label="Distribuição de dígitos">
-      <h2 id="distTitle">Distribuição (últimos 1.000 ticks)</h2>
-      <div class="dist" id="distBars" aria-label="Distribuição de dígitos"></div>
-    </section>
-
-    <section class="card" aria-label="Resumo do teste">
-      <h2>Resumo do teste</h2>
-      <div class="grid stats" id="summaryStats"></div>
-      <div class="winrate-meter">
-        <div class="row between"><span>Acerto vs equilíbrio</span><strong id="winrateLabel">— vs 71,2%</strong></div>
-        <div class="meter" aria-hidden="true"><span id="winrateBar"></span><i class="breakeven-mark"></i></div>
-        <p class="hint">Equilíbrio aproximado com payout de 40,5%: 71,2% de acertos.</p>
-      </div>
-    </section>
-
-    <section class="card" aria-label="Qualidade e risco das sessões">
+    <section class="card span-all" aria-label="Qualidade e risco das sessões">
       <h2>Qualidade e risco das sessões</h2>
       <div class="progress-wrap">
         <div class="row between"><span>Amostra de sessões fechadas</span><strong id="qualityProgressLabel">0 / 30–50</strong></div>
@@ -107,66 +110,142 @@
       </div>
       <div class="grid stats" id="qualityStats"></div>
       <p class="hint" id="qualityNote"></p>
-    </section>
-
-    <section class="card" aria-label="Curva de lucro acumulada">
-      <div class="row between"><h2>Curva de lucro</h2><span class="pill" id="curveLabel">sem operações</span></div>
-      <div id="profitCurve" class="profit-curve"></div>
-      <div class="row between curve-scale"><span id="curveMin">mín. US$ 0,00</span><span>acumulado por operação</span><span id="curveMax">máx. US$ 0,00</span></div>
-    </section>
-
-    <section class="card" aria-label="Estatísticas Over e Under">
-      <h2>Over vs Under</h2>
-      <div class="table-wrap"><table>
-        <thead><tr><th>Lado</th><th>Ops</th><th>W/L</th><th>Acerto</th><th>Apostado</th><th>PnL</th></tr></thead>
-        <tbody id="sideStatsBody"></tbody>
-      </table></div>
-    </section>
-
-    <section class="card" aria-label="Estatísticas por volatilidade">
-      <h2>Por volatilidade</h2>
-      <div class="table-wrap"><table>
-        <thead><tr><th>Índice</th><th>Ops</th><th>W/L</th><th>Acerto</th><th>Apostado</th><th>PnL</th></tr></thead>
-        <tbody id="symbolStatsBody"></tbody>
-      </table></div>
-    </section>
-
-    <section class="card span-all" aria-label="Escada de stake e ciclo">
-      <h2>Escada de stake / ciclo</h2>
-      <div class="ladder" id="stakeLadder"></div>
-      <div class="grid stats" id="ladderStats"></div>
-    </section>
-
-    <section class="card span-all" aria-label="Histórico de sessões">
-      <div class="row between">
-        <h2>Sessões</h2>
-        <div class="row">
-          <button id="btnCsv" class="ghost">Exportar CSV</button>
-          <button id="btnReset" class="ghost danger">Zerar histórico</button>
+      <div class="detail-grid">
+        <div>
+          <h3>Força da 1ª entrada × resultado</h3>
+          <div class="table-wrap"><table><thead><tr><th>Faixa</th><th>Sessões</th><th>Stop W/L</th><th>PnL</th><th>Média</th></tr></thead><tbody id="qualityStrengthBody"></tbody></table></div>
+        </div>
+        <div>
+          <h3>Por volatilidade inicial</h3>
+          <div class="table-wrap"><table><thead><tr><th>Índice</th><th>Sessões</th><th>Stop W/L</th><th>PnL</th><th>Média</th></tr></thead><tbody id="qualityInitialSymbolBody"></tbody></table></div>
+        </div>
+        <div>
+          <h3>Por período do dia</h3>
+          <div class="table-wrap"><table><thead><tr><th>Período</th><th>Sessões</th><th>Stop W/L</th><th>PnL</th><th>Média</th></tr></thead><tbody id="qualityPeriodBody"></tbody></table></div>
+        </div>
+        <div>
+          <h3>Sessões mais exigentes</h3>
+          <div class="table-wrap"><table><thead><tr><th>Sessão</th><th>Stake máx.</th><th>Mergulho</th><th>PnL</th><th>Escada</th></tr></thead><tbody id="qualityDemandingBody"></tbody></table></div>
         </div>
       </div>
-      <div class="table-wrap">
-        <table>
-          <thead><tr><th>#</th><th>Início</th><th>Duração</th><th>Índice</th><th>Ops</th><th>Bloqueados</th><th>Stake inicial/máx.</th><th>Ciclo fim</th><th>Quarentena</th><th>PnL</th><th>Fim</th></tr></thead>
-          <tbody id="sessionsBody"></tbody>
-        </table>
-      </div>
-      <p class="hint" id="sessionsEmpty">Nenhuma sessão fechada ainda neste aparelho.</p>
     </section>
 
-    <section class="card span-all" aria-label="Operações recentes">
-      <h2>Operações recentes</h2>
+    <section class="card span-all" aria-label="Histórico dia e sessão">
+      <h2>Histórico — dia × sessão</h2>
+      <div class="compare-grid">
+        <div class="compare-box"><h3>Total do dia</h3><div class="grid stats compact-stats" id="dayHistoryStats"></div></div>
+        <div class="compare-box"><h3 id="sessionHistoryTitle">Sessão atual / última</h3><div class="grid stats compact-stats" id="sessionHistoryStats"></div></div>
+      </div>
+      <h3>Operações</h3>
       <div class="table-wrap">
         <table>
           <thead><tr><th>Hora</th><th>Sessão</th><th>Índice</th><th>Lado</th><th>Stake</th><th>Gatilho → ticks</th><th>Resultado</th><th>PnL</th></tr></thead>
           <tbody id="tradesBody"></tbody>
         </table>
       </div>
+      <p class="hint" id="tradesEmpty">Nenhuma operação fechada ainda.</p>
+      <button id="btnMoreTrades" class="ghost show-more" hidden>Mostrar mais operações</button>
+    </section>
+
+    <section class="card" aria-label="Total do teste">
+      <h2>Total do teste</h2>
+      <div class="grid stats" id="summaryStats"></div>
+      <div class="winrate-meter">
+        <div class="row between"><span>Acerto vs equilíbrio</span><strong id="winrateLabel">— vs 71,2%</strong></div>
+        <div class="meter" aria-hidden="true"><span id="winrateBar"></span><i class="breakeven-mark" id="breakevenMark"></i></div>
+        <p class="hint" id="breakevenHint">Equilíbrio aproximado com payout de 40,5%: 71,2% de acertos.</p>
+      </div>
+      <h3>Amostras recentes</h3>
+      <div class="table-wrap"><table><thead><tr><th>Amostra</th><th>Ops</th><th>V/P</th><th>Acerto</th><th>PnL</th></tr></thead><tbody id="sampleStatsBody"></tbody></table></div>
+    </section>
+
+    <section class="card" aria-label="Escada de stakes visual">
+      <h2>Escada de stakes</h2>
+      <div class="ladder" id="stakeLadder"></div>
+      <div class="grid stats" id="ladderStats"></div>
+    </section>
+
+    <section class="card span-all" aria-label="Curva de lucro acumulada">
+      <div class="row between"><h2>Curva de lucro</h2><span class="pill" id="curveLabel">sem operações</span></div>
+      <div id="profitCurve" class="profit-curve"></div>
+      <div class="row between curve-scale"><span id="curveMin">mín. US$ 0,00</span><span>acumulado por operação</span><span id="curveMax">máx. US$ 0,00</span></div>
+    </section>
+
+    <section class="card span-all" aria-label="Melhor volatilidade e segmento">
+      <h2>Melhor volatilidade / segmento</h2>
+      <div class="grid stats" id="segmentStats"></div>
+      <div class="segment-results" id="segmentResults" aria-label="Últimas cinco operações do segmento"></div>
+      <h3>Ranking das volatilidades</h3>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Índice</th><th>Líder</th><th>Lado permitido</th><th>Força</th><th>Último dígito</th><th>Status</th><th>Troca manual</th></tr></thead>
+          <tbody id="rankingBody"></tbody>
+        </table>
+      </div>
+      <p class="hint" id="rankingHint">A troca automática continua valendo; o botão manual só muda o índice atual, sem quarentena e sem mexer na escada.</p>
+    </section>
+
+    <section class="card span-all" aria-label="Distribuição do último dígito">
+      <div class="row between"><h2 id="distTitle">Distribuição do último dígito (0–9)</h2><span class="pill" id="distFilterPill">filtro ativo</span></div>
+      <div class="dist" id="distBars" aria-label="Distribuição de dígitos"></div>
+      <div class="tick-legend">
+        <span><i class="legend-dot legend-max"></i>maior %</span>
+        <span><i class="legend-dot legend-min"></i>menor %</span>
+        <span><i class="legend-dot legend-trigger"></i>gatilhos 0/9</span>
+      </div>
+      <p class="hint" id="distHint"></p>
+    </section>
+
+    <section class="card" aria-label="Estatísticas por volatilidade">
+      <h2>Por volatilidade</h2>
+      <div class="table-wrap"><table>
+        <thead><tr><th>Índice</th><th>Ops</th><th>V/P</th><th>Acerto</th><th>Apostado</th><th>PnL</th></tr></thead>
+        <tbody id="symbolStatsBody"></tbody>
+      </table></div>
+    </section>
+
+    <section class="card" aria-label="Estatísticas por tipo Over e Under">
+      <h2>Por tipo — Over vs Under</h2>
+      <div class="table-wrap"><table>
+        <thead><tr><th>Lado</th><th>Ops</th><th>V/P</th><th>Acerto</th><th>Apostado</th><th>PnL</th></tr></thead>
+        <tbody id="sideStatsBody"></tbody>
+      </table></div>
+    </section>
+
+    <section class="card span-all" aria-label="Configurações da estratégia A">
+      <div class="row between"><h2>Configurações da estratégia A</h2><span class="pill">salvo neste aparelho</span></div>
+      <form id="settingsForm" class="settings-grid">
+        <label>Stake inicial (US$)<input id="settingInitialStake" name="initialStake" type="number" min="0.01" step="0.01" inputmode="decimal" required></label>
+        <label>Payout simulado (%)<input id="settingPayoutPct" name="payoutPct" type="number" min="0.1" max="200" step="0.1" inputmode="decimal" required></label>
+        <label>Stop win da sessão (US$)<input id="settingStopWin" name="stopWin" type="number" min="0.01" step="0.01" inputmode="decimal" required></label>
+        <label>Stop loss suave (US$)<input id="settingStopLoss" name="stopLoss" type="number" min="0.01" step="0.01" inputmode="decimal" required></label>
+        <label>Stake máxima (US$)<input id="settingMaxStake" name="maxStake" type="number" min="0.01" step="0.01" inputmode="decimal" required></label>
+        <label>Repetição a partir de (US$)<input id="settingRepeatThreshold" name="repeatThresholdStake" type="number" min="0.01" step="0.01" inputmode="decimal" required></label>
+        <div class="row settings-actions">
+          <button type="submit" class="primary settings-save">Salvar configurações</button>
+          <button type="button" id="btnSettingsDefaults" class="ghost">Restaurar padrões</button>
+        </div>
+      </form>
+      <p class="hint" id="settingsHint">Segurança: payout vale na próxima entrada; stake inicial e stops valem na próxima sessão; teto e repetição valem no próximo resultado. Histórico e escada em recuperação são preservados.</p>
+      <p class="settings-message" id="settingsMessage" role="status"></p>
+    </section>
+
+    <section class="card span-all" aria-label="Escada, histórico e exportações">
+      <h2>Escada / histórico</h2>
+      <div class="grid stats" id="historyControlStats"></div>
+      <div class="row control-actions">
+        <button id="btnResetLadder" class="ghost">Reiniciar escada</button>
+        <button id="btnCsvTrades" class="ghost">CSV operações</button>
+        <button id="btnCsvSessions" class="ghost">CSV sessões</button>
+        <button id="btnReset" class="ghost danger">Limpar histórico</button>
+      </div>
+      <p class="hint">Reiniciar a escada preserva sessões e operações. Limpar o histórico pede confirmação e zera sessões, operações, eventos e escada neste aparelho.</p>
     </section>
 
     <section class="card span-all" aria-label="Registro de eventos">
       <h2>Eventos</h2>
       <ul class="events" id="eventsList"></ul>
+      <button id="btnMoreEvents" class="ghost show-more" hidden>Mostrar mais eventos</button>
     </section>
 
     <section class="card span-all" aria-label="Como funciona">
@@ -175,7 +254,7 @@
         <li>Após o dígito <strong>9</strong>, entra <strong>Over 2</strong>; após o <strong>0</strong>, entra <strong>Under 7</strong>. Contrato de 3 ticks, uma operação por vez.</li>
         <li>Filtro percentual (últimos 1.000 ticks): líder 0/1/2 só permite Under; líder 7/8/9 só permite Over; líder 3–6 ou empate bloqueia.</li>
         <li>Começa na volatilidade de maior força do gatilho (10/25/50/75). Reavalia após 2 vitórias limpas; troca e põe em quarentena (só nesta sessão) após 2 derrotas seguidas ou 2+ nas últimas 5.</li>
-        <li>Derrota dobra a stake; vitória divide por dois. Vitória a partir de US$ 24 desce e repete a stake uma vez na recuperação.</li>
+        <li>Derrota dobra a stake até o teto configurado; vitória divide por dois. Vitória a partir do limiar configurado desce e repete a stake uma vez na recuperação.</li>
         <li>Ticks públicos da Deriv, sem login e sem ordens. O simulador só roda com a página aberta; o histórico fica salvo neste aparelho.</li>
       </ul>
       <p class="hint">Instalar no iPhone: abrir este endereço HTTPS no Safari → Compartilhar → Adicionar à Tela de Início.</p>
@@ -186,6 +265,6 @@
     <p>Rich7 é só simulação. Nenhuma conta está conectada e nenhuma ordem é enviada.</p>
   </footer>
 
-  <script type="module" src="app.js?v=6"></script>
+  <script type="module" src="app.js?v=7"></script>
 </body>
 </html>
