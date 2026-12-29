@@ -219,11 +219,12 @@ function sameOrigin(req) {
   const browserSameOrigin = fetchSite === 'same-origin' || fetchSite === 'none';
   const hosts = allowedHosts(req);
   const origin = req.headers.origin;
-  if (origin) {
+  if (origin && origin !== 'null') {
     const originHost = urlHost(origin);
     if (originHost && hosts.has(originHost)) return true;
     return browserSameOrigin;
   }
+  // Origin "null" (contexto opaco de PWA) cai para a checagem do Referer.
   const referer = req.headers.referer || req.headers.referrer;
   if (referer) {
     const refererHost = urlHost(referer);

@@ -166,6 +166,17 @@ test('Sec-Fetch-Site same-origin aceita mesmo sem x-forwarded-host', async () =>
   assert.match(res.body, /não conferem/);
 });
 
+test('Origin null de PWA com Referer do próprio site aceita', async () => {
+  const res = await rawLogin({
+    host: 'rich7-internal.render.internal',
+    origin: 'null',
+    referer: 'https://rich7.onrender.com/login',
+    'x-forwarded-host': 'rich7.onrender.com',
+  });
+  assert.equal(res.status, 401);
+  assert.match(res.body, /não conferem/);
+});
+
 test('origem externa continua bloqueada (CSRF)', async () => {
   const res = await rawLogin({
     host: 'rich7-internal.render.internal',
