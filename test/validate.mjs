@@ -56,10 +56,10 @@ check('service worker só same-origin', sw.includes('url.origin !== self.locatio
 for (const id of ['sessionStatusStats','miniRanking','lastEvaluation','currentPrice','currentDigit','sessionsSummary','qualityStats','qualityStrengthBody','qualityInitialSymbolBody','qualityPeriodBody','qualityDemandingBody','dayHistoryStats','sessionHistoryStats','summaryStats','sampleStatsBody','profitCurve','segmentStats','rankingBody','distBars','sideStatsBody','symbolStatsBody','settingsForm','btnResetLadder','btnCsvTrades','btnCsvSessions','stakeLadder','winrateBar','tickTape','openTradeVisual','tickTapeTitle']) {
   check(`index painel ${id}`, index.includes(`id="${id}"`));
 }
-check('index cache bust v9', index.includes('styles.css?v=9') && index.includes('app.js?v=9'));
+check('index cache bust v10', index.includes('styles.css?v=10') && index.includes('app.js?v=10'));
 check('index fita de ticks ao vivo', index.includes('Ticks ao vivo') && index.includes('tick-legend'));
 check('app curva/qualidade/escada', ['renderProfitCurve','sessionMetrics','stakeLadder','breakeven'].every((x) => app.includes(x)));
-check('service worker cache v9', sw.includes('rich7-shell-v9') && sw.includes('styles.css?v=9') && sw.includes('app.js?v=9'));
+check('service worker cache v10', sw.includes('rich7-shell-v10') && sw.includes('styles.css?v=10') && sw.includes('app.js?v=10'));
 check('app classifica ticks da fita', ['classifyTick','final-win','final-loss','blocked','TAPE_STORAGE_KEY'].every((x) => app.includes(x)));
 
 const server = readFileSync(join(root, 'server.mjs'), 'utf8');
@@ -68,7 +68,7 @@ check('login por formulário com cookie HttpOnly SameSite=Lax', ['/login','rich7
 check('sem Basic Auth (PWA iPhone)', !server.includes('www-authenticate') && !server.includes('Basic realm'));
 check('index tem logout discreto', index.includes('action="/logout"'));
 const css = readFileSync(join(pub, 'styles.css'), 'utf8');
-check('login responsivo tablet/desktop', css.includes('@media (min-width:768px)') && css.includes('@media (min-width:1024px)') && css.includes('.login-wrap { max-width: 560px'));
+check('login responsivo tablet/desktop fora do grid de 2 colunas', css.includes('@media (min-width:768px)') && css.includes('@media (min-width:1024px)') && css.includes('main.login-wrap') && css.includes('grid-template-columns: minmax(0, 1fr)') && css.includes('width: min(760px, 92vw)') && css.includes('width: min(820px, 92vw)'));
 check('servidor sem senha hardcoded', !/password\s*=\s*['"][^'"]+['"]/.test(server));
 
 for (const file of ['README.md', 'package.json', '.env.example', 'Dockerfile']) {

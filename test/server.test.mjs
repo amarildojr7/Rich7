@@ -196,7 +196,7 @@ test('manifest, ícones e CSS do login são públicos', async () => {
   const icon = await fetch(`${base}/icons/apple-touch-icon.png`);
   assert.equal(icon.status, 200);
   assert.equal(icon.headers.get('content-type'), 'image/png');
-  const css = await fetch(`${base}/styles.css?v=9`);
+  const css = await fetch(`${base}/styles.css?v=10`);
   assert.equal(css.status, 200);
 });
 

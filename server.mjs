@@ -140,7 +140,7 @@ function loginPage({ error = '', username = '', next = '/' } = {}) {
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="Rich7">
-  <link rel="stylesheet" href="styles.css?v=9">
+  <link rel="stylesheet" href="styles.css?v=10">
 </head>
 <body>
   <div class="banner" role="status">SIMULADOR • CONTA REAL DESCONECTADA</div>
