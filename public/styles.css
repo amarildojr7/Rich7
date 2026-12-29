@@ -503,3 +503,24 @@ main > *, .card, .table-wrap { min-width: 0; max-width: 100%; }
 .login-button { margin-top: .7rem; padding: .9rem 1rem; border: 1px solid var(--gold); border-radius: 12px; background: linear-gradient(180deg,var(--gold-2),var(--gold)); color: #0a0a0a; font: inherit; font-weight: 800; cursor: pointer; }
 .logout-form { display: inline; }
 .logout-button { padding: 0; border: 0; background: none; color: var(--muted); font: inherit; text-decoration: underline; cursor: pointer; }
+
+/* Login em tablet/desktop: card proporcional à tela maior (iPad) */
+@media (min-width:768px) {
+  .login-wrap { max-width: 560px; padding: 4.5rem 1.5rem 2rem; }
+  .login-card { padding: 2.6rem 2.8rem 2.4rem; border-radius: 22px; }
+  .login-logo { width: 128px; height: 128px; border-radius: 30px; }
+  .login-title { margin-top: 1rem; font-size: 3rem; }
+  .login-sub { margin-top: .65rem; max-width: 38ch; font-size: 1.08rem; line-height: 1.5; }
+  .login-error { margin-top: 1.3rem; padding: .9rem 1.05rem; border-radius: 14px; font-size: 1rem; }
+  .login-form { gap: .6rem; margin-top: 1.7rem; }
+  .login-form label { font-size: .98rem; }
+  .login-form input { padding: 1.05rem 1.1rem; border-radius: 14px; font-size: 1.12rem; }
+  .login-button { margin-top: .95rem; padding: 1.1rem 1.2rem; border-radius: 15px; font-size: 1.12rem; }
+}
+@media (min-width:1024px) {
+  .login-wrap { max-width: 620px; padding-top: 6rem; }
+  .login-card { padding: 3rem 3.4rem 2.8rem; }
+  .login-logo { width: 144px; height: 144px; border-radius: 34px; }
+  .login-title { font-size: 3.4rem; }
+  .login-sub { font-size: 1.15rem; }
+}
