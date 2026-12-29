@@ -1,6 +1,7 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
+import { request } from 'node:http';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 
@@ -119,6 +120,62 @@ test('logout limpa o cookie e volta ao login', async () => {
   assert.equal(res.status, 303);
   assert.equal(res.headers.get('location'), '/login');
   assert.match(res.headers.get('set-cookie') ?? '', /Max-Age=0/);
+});
+
+// POST cru para controlar o header Host (fetch não deixa): simula o proxy
+// do Render, onde o Host interno difere do host público do Origin.
+function rawLogin(headers, password = 'errada') {
+  return new Promise((resolve, reject) => {
+    const body = new URLSearchParams({ username: 'antonio', password, next: '/' }).toString();
+    const req = request({
+      host: '127.0.0.1', port: PORT, path: '/login', method: 'POST',
+      headers: { 'content-type': 'application/x-www-form-urlencoded', 'content-length': Buffer.byteLength(body), ...headers },
+    }, (res) => {
+      let data = '';
+      res.on('data', (chunk) => { data += chunk; });
+      res.on('end', () => resolve({ status: res.statusCode, headers: res.headers, body: data }));
+    });
+    req.on('error', reject);
+    req.end(body);
+  });
+}
+
+test('atrás do proxy Render (x-forwarded-host) login não dá Proibido', async () => {
+  const proxyHeaders = {
+    host: 'rich7-internal.render.internal',
+    origin: 'https://rich7.onrender.com',
+    'x-forwarded-host': 'rich7.onrender.com',
+    'x-forwarded-proto': 'https',
+  };
+  const wrong = await rawLogin(proxyHeaders);
+  assert.equal(wrong.status, 401);
+  assert.match(wrong.body, /não conferem/);
+  assert.doesNotMatch(wrong.body, /Proibido/);
+  const right = await rawLogin(proxyHeaders, 'senha-de-teste');
+  assert.equal(right.status, 303);
+  assert.match(right.headers['set-cookie']?.[0] ?? '', /Secure/);
+});
+
+test('Sec-Fetch-Site same-origin aceita mesmo sem x-forwarded-host', async () => {
+  const res = await rawLogin({
+    host: 'rich7-internal.render.internal',
+    origin: 'https://rich7.onrender.com',
+    'sec-fetch-site': 'same-origin',
+  });
+  assert.equal(res.status, 401);
+  assert.match(res.body, /não conferem/);
+});
+
+test('origem externa continua bloqueada (CSRF)', async () => {
+  const res = await rawLogin({
+    host: 'rich7-internal.render.internal',
+    origin: 'https://site-malicioso.example',
+    'x-forwarded-host': 'rich7.onrender.com',
+    'sec-fetch-site': 'cross-site',
+  }, 'senha-de-teste');
+  assert.equal(res.status, 403);
+  assert.equal(res.headers['set-cookie'], undefined);
+  assert.match(res.body, /Não foi possível confirmar a origem/);
 });
 
 test('manifest, ícones e CSS do login são públicos', async () => {

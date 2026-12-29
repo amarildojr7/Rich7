@@ -189,14 +189,48 @@ async function readForm(req) {
   return new URLSearchParams(Buffer.concat(chunks).toString('utf8'));
 }
 
-function sameOrigin(req) {
-  const origin = req.headers.origin;
-  if (!origin) return true;
+// Proteção CSRF dos POSTs de login/logout. Atrás do proxy do Render/
+// Cloudflare, o Host que chega aqui pode ser um host interno, enquanto o
+// navegador manda Origin com o host público (rich7.onrender.com). Por isso
+// o host público vem de x-forwarded-host (primeiro valor, definido pelo
+// proxy — o navegador da vítima não o controla num POST cross-site) e
+// também aceitamos Sec-Fetch-Site: same-origin/none, que o navegador
+// define e um site externo não consegue forjar. Origem externa com
+// Sec-Fetch-Site cross-site/same-site continua bloqueada.
+function allowedHosts(req) {
+  const hosts = new Set();
+  const forwarded = String(req.headers['x-forwarded-host'] || '').split(',')[0].trim().toLowerCase();
+  if (forwarded) hosts.add(forwarded);
+  const host = String(req.headers.host || '').trim().toLowerCase();
+  if (host) hosts.add(host);
+  return hosts;
+}
+
+function urlHost(value) {
   try {
-    return new URL(origin).host === req.headers.host;
+    return new URL(value).host.toLowerCase();
   } catch {
-    return false;
+    return '';
   }
+}
+
+function sameOrigin(req) {
+  const fetchSite = String(req.headers['sec-fetch-site'] || '').trim().toLowerCase();
+  const browserSameOrigin = fetchSite === 'same-origin' || fetchSite === 'none';
+  const hosts = allowedHosts(req);
+  const origin = req.headers.origin;
+  if (origin) {
+    const originHost = urlHost(origin);
+    if (originHost && hosts.has(originHost)) return true;
+    return browserSameOrigin;
+  }
+  const referer = req.headers.referer || req.headers.referrer;
+  if (referer) {
+    const refererHost = urlHost(referer);
+    if (refererHost && hosts.has(refererHost)) return true;
+    return browserSameOrigin;
+  }
+  return true;
 }
 
 // Limite simples de tentativas: 10 falhas por IP em 15 minutos.
@@ -229,7 +263,10 @@ const server = createServer(async (req, res) => {
   }
 
   if (url.pathname === '/login' && req.method === 'POST') {
-    if (!sameOrigin(req)) { res.writeHead(403, { 'content-type': 'text/plain; charset=utf-8' }); res.end('Proibido.'); return; }
+    if (!sameOrigin(req)) {
+      sendLogin(res, 403, { error: 'Não foi possível confirmar a origem do login. Feche e abra o Rich7 e tente de novo.' });
+      return;
+    }
     const ip = req.socket?.remoteAddress || 'unknown';
     let form;
     try { form = await readForm(req); } catch { res.writeHead(413, { 'content-type': 'text/plain; charset=utf-8' }); res.end('Requisição grande demais.'); return; }
