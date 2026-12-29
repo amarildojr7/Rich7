@@ -56,14 +56,17 @@ check('service worker só same-origin', sw.includes('url.origin !== self.locatio
 for (const id of ['sessionStatusStats','miniRanking','lastEvaluation','currentPrice','currentDigit','sessionsSummary','qualityStats','qualityStrengthBody','qualityInitialSymbolBody','qualityPeriodBody','qualityDemandingBody','dayHistoryStats','sessionHistoryStats','summaryStats','sampleStatsBody','profitCurve','segmentStats','rankingBody','distBars','sideStatsBody','symbolStatsBody','settingsForm','btnResetLadder','btnCsvTrades','btnCsvSessions','stakeLadder','winrateBar','tickTape','openTradeVisual','tickTapeTitle']) {
   check(`index painel ${id}`, index.includes(`id="${id}"`));
 }
-check('index cache bust v7', index.includes('styles.css?v=7') && index.includes('app.js?v=7'));
+check('index cache bust v8', index.includes('styles.css?v=8') && index.includes('app.js?v=8'));
 check('index fita de ticks ao vivo', index.includes('Ticks ao vivo') && index.includes('tick-legend'));
 check('app curva/qualidade/escada', ['renderProfitCurve','sessionMetrics','stakeLadder','breakeven'].every((x) => app.includes(x)));
-check('service worker cache v7', sw.includes('rich7-shell-v7') && sw.includes('styles.css?v=7') && sw.includes('app.js?v=7'));
+check('service worker cache v8', sw.includes('rich7-shell-v8') && sw.includes('styles.css?v=8') && sw.includes('app.js?v=8'));
 check('app classifica ticks da fita', ['classifyTick','final-win','final-loss','blocked','TAPE_STORAGE_KEY'].every((x) => app.includes(x)));
 
 const server = readFileSync(join(root, 'server.mjs'), 'utf8');
 check('servidor exige RICH7_PASSWORD', server.includes('RICH7_PASSWORD'));
+check('login por formulário com cookie HttpOnly SameSite=Lax', ['/login','rich7_session','HttpOnly','SameSite=Lax'].every((x) => server.includes(x)));
+check('sem Basic Auth (PWA iPhone)', !server.includes('www-authenticate') && !server.includes('Basic realm'));
+check('index tem logout discreto', index.includes('action="/logout"'));
 check('servidor sem senha hardcoded', !/password\s*=\s*['"][^'"]+['"]/.test(server));
 
 for (const file of ['README.md', 'package.json', '.env.example', 'Dockerfile']) {

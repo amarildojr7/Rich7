@@ -1,11 +1,11 @@
 // Rich7 service worker: cache só do app shell.
 // Nunca intercepta WebSocket nem requisições cross-origin (ticks da Deriv).
-const CACHE = 'rich7-shell-v7';
+const CACHE = 'rich7-shell-v8';
 const SHELL = [
   './',
   './index.html',
-  './styles.css?v=7',
-  './app.js?v=7',
+  './styles.css?v=8',
+  './app.js?v=8',
   './strategy.js',
   './manifest.webmanifest',
   './icons/icon-192.png',
@@ -29,6 +29,7 @@ self.addEventListener('activate', (event) => {
 self.addEventListener('fetch', (event) => {
   const url = new URL(event.request.url);
   if (event.request.method !== 'GET' || url.origin !== self.location.origin) return;
+  if (url.pathname === '/login' || url.pathname === '/logout') return;
   // Navegação: rede primeiro (pega versão nova), cache como reserva.
   if (event.request.mode === 'navigate') {
     event.respondWith(fetch(event.request).catch(() => caches.match('./index.html')));

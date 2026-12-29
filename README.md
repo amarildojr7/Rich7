@@ -31,9 +31,13 @@ este pacote é a evolução com o simulador funcional dentro.
 - `public/manifest.webmanifest`, `public/sw.js`, `public/icons/` — nome
   **Rich7**, ícone do 7 preto/dourado, `display: standalone`, cache só do
   app shell (nunca intercepta os ticks).
-- `server.mjs` — servidor Node sem dependências, com **login Basic Auth**
-  por variáveis de ambiente e cabeçalhos de segurança (CSP libera só o
-  WebSocket público da Deriv).
+- `server.mjs` — servidor Node sem dependências, com **login por
+  formulário próprio** (usuário/senha de variáveis de ambiente) e cookie
+  de sessão assinado `HttpOnly` + `SameSite=Lax` válido por **180 dias**
+  (`Secure` atrás de HTTPS), pensado para o PWA instalado no iPhone,
+  onde o prompt de Basic Auth não aparece. Cabeçalhos de segurança
+  (CSP libera só o WebSocket público da Deriv). Ícones, manifest e o
+  CSS da tela de login são públicos; o resto exige sessão.
 - `test/` — testes da estratégia, do login do servidor e validação do pacote.
 - `Dockerfile` e `render.yaml` — atalhos de deploy (opcionais).
 
@@ -45,7 +49,7 @@ npm test    # estratégia + servidor + validação do pacote
 
 # com login (recomendado, igual à produção):
 RICH7_USER=antonio RICH7_PASSWORD='uma-senha-forte' npm start
-# http://localhost:4173  (o navegador pede usuário e senha)
+# http://localhost:4173  (abre a tela de login do Rich7)
 
 # só para olhar rápido, sem login (nunca exponha assim):
 RICH7_ALLOW_NO_AUTH=1 npm start
@@ -82,12 +86,15 @@ caminhos; o subdomínio do host já serve para instalar no iPhone.
 
 ## Instalar no iPhone
 
-1. Abrir o endereço **HTTPS** no **Safari** e fazer o login.
+1. Abrir o endereço **HTTPS** no **Safari** e fazer o login na tela do
+   Rich7 (usuário/senha definidos no host).
 2. **Compartilhar → Adicionar à Tela de Início**.
 3. Confirmar nome **Rich7** e o ícone do 7 → **Adicionar**.
 
-Abre em tela cheia, como app. Se trocar ícone/nome depois, remova o atalho
-antigo e adicione de novo (o iOS não atualiza atalho existente).
+Abre em tela cheia, como app. Na primeira abertura do app instalado ele
+pede o login uma vez e depois lembra por 180 dias. Se trocar ícone/nome
+depois, remova o atalho antigo e adicione de novo (o iOS não atualiza
+atalho existente).
 
 ## Limites conhecidos / diferenças do simulador atual
 
@@ -103,8 +110,11 @@ antigo e adicione de novo (o iOS não atualiza atalho existente).
   operações e eventos.
 - Stops e stake inicial fixos nesta versão (+2 / −15 suave / US$ 3 /
   payout 40,5% simulado, não é cotação real de contrato).
-- Login é Basic Auth de um usuário só — suficiente para uso pessoal atrás
-  de HTTPS; não é sistema de contas para terceiros.
+- Login é de um usuário só, com cookie de sessão de 180 dias por
+  aparelho/navegador (Safari e app instalado têm sessões separadas);
+  trocar `RICH7_PASSWORD` no host invalida todas as sessões. Suficiente
+  para uso pessoal atrás de HTTPS; não é sistema de contas para terceiros.
+  Há um link discreto **Sair** no rodapé para encerrar a sessão.
 
 ## Bloqueios para publicar (decisões do Antônio)
 
