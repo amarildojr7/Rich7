@@ -179,6 +179,9 @@ function renderLive(analyses, summary) {
   $('btnPause').disabled = !session;
   $('btnPause').textContent = session?.paused ? 'Retomar' : 'Pausar';
   $('btnEnd').disabled = !session;
+  const reduceBtn = $('btnReduceStake');
+  if (reduceBtn) { reduceBtn.hidden = Boolean(session || open || state.stake <= settings.initialStake);
+    reduceBtn.textContent = `Reduzir próxima stake à metade (${money(state.stake)} → ${money(Math.max(settings.initialStake, state.stake/2))})`; }
   const activeStops = session ? `Stop win +${money(session.stopWin)} · stop loss suave −${money(session.stopLoss)}` : `Stop win +${money(settings.stopWin)} · stop loss suave −${money(settings.stopLoss)}`;
   $('settingsSummary').textContent = `${activeStops} · stake inicial ${money(settings.initialStake)} · payout simulado ${pct(settings.payoutPct)} · stake máxima ${money(settings.maxStake)}. A escada atravessa sessões até voltar para a stake inicial.`;
 
@@ -362,6 +365,36 @@ function renderHeavy(summary) {
   const closedPnl = closed.reduce((a, s) => a + s.pnl, 0);
   const bestSession = closed.length ? closed.reduce((a, b) => b.pnl > a.pnl ? b : a) : null;
   const worstSession = closed.length ? closed.reduce((a, b) => b.pnl < a.pnl ? b : a) : null;
+  { // Operações e ciclos — leitura principal
+    const wr = summary.ops ? (summary.wins/summary.ops)*100 : 0;
+    const be = 100/(1+sim.settings.payoutPct/100);
+    const avgWinStake = average(trades.filter(t=>t.won).map(t=>t.stake));
+    const avgLossStake = average(trades.filter(t=>!t.won).map(t=>t.stake));
+    const roi2 = summary.wagered ? (summary.pnl/summary.wagered)*100 : null;
+    $('opsWinBar').style.width = `${wr}%`;
+    $('opsBreakevenMark').style.left = `${Math.min(100,be)}%`;
+    $('opsWinLabel').textContent = `${summary.wins} positivas (${summary.ops?pct(wr):'—'})`;
+    $('opsLossLabel').textContent = `${summary.losses} negativas`;
+    $('opsBreakevenLabel').textContent = `equilíbrio ${pct(be)} · payout ${pct(sim.settings.payoutPct)}`;
+    $('opsCyclesPill').textContent = `${summary.ops} operações · ciclo ${state.cyclePnl===0 && state.stake<=sim.settings.initialStake ? 'fechado' : signed(state.cyclePnl)}`;
+    $('opsCyclesStats').innerHTML = statCards([
+      ['Operações', `${summary.ops} (${summary.wins}V/${summary.losses}P)`],
+      ['Acerto vs equilíbrio', summary.ops ? `${pct(wr)} vs ${pct(be)}` : '—', summary.ops ? (wr>=be?'pos':'neg') : ''],
+      ['Lucro líquido', signed(summary.pnl), pnlTone(summary.pnl)],
+      ['ROI / apostado', roi2===null?'—':`${pct(roi2)} · ${money(summary.wagered)}`, roi2===null?'':pnlTone(roi2)],
+      ['Ciclo atual', signed(state.cyclePnl), pnlTone(state.cyclePnl)],
+      ['Próxima stake', money(state.stake)],
+      ['Ciclos de recuperação fechados', summary.cycles?.recoveryClosed ?? 0],
+      ['Ciclos limpos fechados', summary.cycles?.cleanClosed ?? 0],
+      ['Pior ponto de ciclo', signed(summary.cycles?.worstCyclePnl ?? 0), pnlTone(summary.cycles?.worstCyclePnl ?? 0)],
+      ['Maior stake', money(summary.maxStake)],
+      ['Stake média V × P', `${avgWinStake===null?'—':money(avgWinStake)} × ${avgLossStake===null?'—':money(avgLossStake)}`],
+      ['Bloqueados pelo filtro', state.totalBlocked, '', 'data-blocked-total'],
+    ]);
+    const target = summary.ops < 500 ? 500 : 1000;
+    $('opsProgressLabel').textContent = `${summary.ops} / ${target}`;
+    $('opsProgressBar').style.width = `${Math.min(100,(summary.ops/target)*100)}%`;
+  }
   $('sessionsCountPill').textContent = `${closed.length} fechadas${state.session ? ` · #${state.session.id} ativa` : ''}`;
   $('sessionsSummary').innerHTML = statCards([
     ['Sessões hoje / no teste', `${todayClosed.length} / ${closed.length}`],
@@ -598,6 +631,10 @@ function downloadCsv(filename, header, lines) {
 $('btnStart').addEventListener('click', () => { sim.startSession(); persist(); render(true); });
 $('btnPause').addEventListener('click', () => { sim.setPaused(!sim.state.session?.paused); persist(); render(true); });
 $('btnEnd').addEventListener('click', () => { sim.endSessionManually(); persist(); render(true); });
+$('btnReduceStake')?.addEventListener('click', () => {
+  if (!confirm(`Reduzir a próxima stake de ${money(sim.state.stake)} para ${money(Math.max(sim.settings.initialStake, sim.state.stake/2))}, sem mexer no ciclo nem no histórico?`)) return;
+  sim.reduceNextStake(); persist(); render(true);
+});
 $('rankingBody').addEventListener('click', (event) => {
   const button = event.target.closest('[data-manual-symbol]');
   if (!button || button.disabled) return;
@@ -639,21 +676,21 @@ $('btnReset').addEventListener('click', () => {
   persist(); render(true);
 });
 $('btnCsvSessions').addEventListener('click', () => {
-  const header = 'sessao;inicio;fim;duracao_seg;indice_inicial;indice_final;operacoes;vitorias;derrotas;bloqueados;stake_inicial;stake_maxima;proxima_stake;apostado;pnl;ciclo_inicio;ciclo_fim;motivo;quarentena;forca_primeira_entrada';
+  const header = 'sessao;inicio;fim;duracao_seg;indice_inicial;indice_final;operacoes;vitorias;derrotas;bloqueados;stake_inicial;stake_maxima;proxima_stake;apostado;pnl;ciclo_inicio;ciclo_fim;motivo;quarentena;forca_primeira_entrada;stake_manual_de;stake_manual_para;descidas_automaticas';
   const lines = sim.state.sessions.map((s) => [s.id, s.startedAt, s.endedAt ?? '',
     s.endedAt ? Math.round((new Date(s.endedAt) - new Date(s.startedAt)) / 1000) : '',
     s.startSymbol ?? '', s.symbol ?? '', s.ops, s.wins, s.losses, s.blocked ?? 0,
     s.startStake ?? '', s.maxStake ?? '', s.nextStake ?? '', s.staked ?? '', s.pnl,
     s.cyclePnlAtStart ?? '', s.cyclePnlAtEnd ?? '', s.endReason ?? '', (s.quarantined ?? []).join('|'),
-    s.firstTriggerStrength ?? ''].join(';'));
+    s.firstTriggerStrength ?? '', s.manualStakeFrom ?? '', s.manualStakeTo ?? '', (s.autoDescents??[]).length].join(';'));
   downloadCsv('rich7-sessoes.csv', header, lines);
 });
 $('btnCsvTrades').addEventListener('click', () => {
-  const header = 'operacao;sessao;abertura;fechamento;indice;lado;barreira;stake;payout_pct;gatilho;tick1;tick2;tick3;digito_final;vitoria;pnl;forca_gatilho;lider_filtro;lider_pct';
+  const header = 'operacao;sessao;abertura;fechamento;indice;lado;barreira;stake;payout_pct;gatilho;tick1;tick2;tick3;digito_final;vitoria;pnl;forca_gatilho;lider_filtro;lider_pct;descida_automatica';
   const lines = sim.state.trades.map((t) => [t.id, t.sessionId, t.openedAt ?? '', t.settledAt,
     t.symbol, t.side, t.barrier, t.stake, t.payoutPct ?? sim.settings.payoutPct, t.triggerDigit,
     t.ticks[0] ?? '', t.ticks[1] ?? '', t.ticks[2] ?? '', t.finalDigit, t.won ? 1 : 0, t.pnl,
-    t.triggerStrength ?? '', t.filterLeader ?? '', t.filterLeaderPct ?? ''].join(';'));
+    t.triggerStrength ?? '', t.filterLeader ?? '', t.filterLeaderPct ?? '', t.autoDescent ? `${t.autoDescent.fromStake}->${t.autoDescent.firstStake}->${t.autoDescent.secondStake}` : ''].join(';'));
   downloadCsv('rich7-operacoes.csv', header, lines);
 });
 

@@ -125,7 +125,7 @@ export function isBadSequence(segmentResults) {
 // Escada: derrota dobra (cancela repetição); vitória divide por dois.
 // Vitória com stake >= US$ 24: desce e arma repetição — a próxima vitória
 // repete a stake uma vez antes de retomar a descida normal.
-export function nextLadderAfterResult(ladder, won, stakeUsed, settings = DEFAULT_SETTINGS) {
+export function nextLadderAfterResult(ladder, won, stakeUsed, settings = DEFAULT_SETTINGS, context = {}) {
   if (!won) {
     return {
       stake: Math.min(stakeUsed * 2, settings.maxStake ?? DEFAULT_SETTINGS.maxStake),
@@ -137,6 +137,19 @@ export function nextLadderAfterResult(ladder, won, stakeUsed, settings = DEFAULT
     return { stake: stakeUsed / 2, repeatPending: true, repeatArmed: false };
   }
   if (ladder.repeatPending) {
+    // Descida automática em dois degraus: antes de repetir S, se ganhar
+    // em L=S/2 e depois em D=max(inicial,L/2) já fecha o ciclo, cancela
+    // a repetição e desce. Não reescreve histórico nem ciclos anteriores.
+    const cyclePnl = Number(context.cyclePnl);
+    if (stakeUsed > settings.initialStake && Number.isFinite(cyclePnl) && cyclePnl < 0) {
+      const first = stakeUsed / 2;
+      const second = Math.max(settings.initialStake, first / 2);
+      const payoutRate = (settings.payoutPct ?? DEFAULT_SETTINGS.payoutPct) / 100;
+      if (cyclePnl + payoutRate * first + payoutRate * second >= 0) {
+        return { stake: first, repeatPending: false, repeatArmed: false,
+          autoDescent: { fromStake: stakeUsed, firstStake: first, secondStake: second, cyclePnl } };
+      }
+    }
     // Primeira vitória depois da descida da recuperação: repete uma vez.
     return { stake: stakeUsed, repeatPending: false, repeatArmed: true };
   }
@@ -181,6 +194,9 @@ export class Simulator {
       nextTradeId: 1,
       totalBlocked: 0,
       lastEvaluation: null,
+      segmentSeq: 0,
+      pendingManualStake: null,
+      pendingAutoDescent: null,
       ...restoredState,
     };
     this.state.sessions ??= [];
@@ -188,11 +204,19 @@ export class Simulator {
     this.state.events ??= [];
     this.state.totalBlocked ??= 0;
     this.state.lastEvaluation ??= null;
+    this.state.segmentSeq ??= 0;
+    this.state.pendingManualStake ??= null;
+    this.state.pendingAutoDescent ??= null;
     if (this.state.session) {
       this.state.session.quarantined ??= [];
       this.state.session.segmentResults ??= [];
       this.state.session.segmentCleanWins ??= 0;
       this.state.session.blocked ??= 0;
+      if (typeof this.state.session.pendingSwitch === 'string') {
+        this.state.session.pendingSwitch = { reason: this.state.session.pendingSwitch, origin: this.state.session.symbol ?? null, segmentId: this.state.session.segmentId ?? 0, token: 'restored' };
+      }
+      this.state.session.segmentId ??= 0;
+      this.state.session.autoDescents ??= [];
       this.state.session.initialStake ??= this.settings.initialStake;
       this.state.session.stopWin ??= this.settings.stopWin;
       this.state.session.stopLoss ??= this.settings.stopLoss;
@@ -237,6 +261,21 @@ export class Simulator {
     return [this.#event('ladder_reset', `Escada reiniciada manualmente para US$ ${this.settings.initialStake.toFixed(2)}; histórico preservado.`)];
   }
 
+  // Redução manual da próxima stake entre sessões: metade, sem mexer no
+  // ciclo/histórico; cancela repetição pendente e registra o ajuste.
+  reduceNextStake() {
+    if (this.state.session || this.state.openTrade) return [];
+    const from = this.state.stake;
+    if (!(from > this.settings.initialStake)) return [];
+    const to = Math.max(this.settings.initialStake, from / 2);
+    this.state.stake = to;
+    this.state.repeatPending = false;
+    this.state.repeatArmed = false;
+    this.state.pendingManualStake = { from, to, at: new Date().toISOString() };
+    return [this.#event('manual_stake_reduction',
+      `Redução manual da próxima stake: US$ ${from.toFixed(2)} → US$ ${to.toFixed(2)}. Ciclo e histórico preservados.`)];
+  }
+
   // Troca manual de volatilidade (decisão do Antônio): não entra em
   // quarentena, não mexe em stake/ciclo e só acontece sem operação aberta.
   changeSymbol(symbol) {
@@ -248,6 +287,7 @@ export class Simulator {
     session.symbol = symbol;
     if (!session.startSymbol) session.startSymbol = symbol;
     session.pendingSwitch = null;
+    session.segmentId = ++this.state.segmentSeq;
     session.segmentResults = [];
     session.segmentCleanWins = 0;
     const analysis = analyzeDistribution(this.digits[symbol]);
@@ -306,9 +346,14 @@ export class Simulator {
       firstTriggerStrength: null,
       firstEntryAt: null,
       cyclePnlAtStart: this.state.cyclePnl,
+      segmentId: ++this.state.segmentSeq,
+      autoDescents: [],
+      manualStakeFrom: this.state.pendingManualStake?.from ?? null,
+      manualStakeTo: this.state.pendingManualStake?.to ?? null,
     };
+    this.state.pendingManualStake = null;
     if (!best) {
-      this.state.session.pendingSwitch = 'select';
+      this.state.session.pendingSwitch = { reason: 'select', origin: null, segmentId: this.state.session.segmentId, token: `seg-${this.state.session.segmentId}` };
       this.state.lastEvaluation = {
         at: now.toISOString(), symbol: null,
         message: `Sessão ${this.state.session.id} aguardando volatilidade elegível pelo filtro percentual.`,
@@ -363,16 +408,26 @@ export class Simulator {
     )];
   }
 
-  #trySwitch() {
+  #trySwitch(token = null) {
     const session = this.state.session;
     if (!session || !session.pendingSwitch) return [];
-    const reason = session.pendingSwitch;
+    const pending = typeof session.pendingSwitch === 'string'
+      ? { reason: session.pendingSwitch, origin: session.symbol, segmentId: session.segmentId ?? 0, token: 'legacy' }
+      : session.pendingSwitch;
+    // Idempotência: chamada duplicada/atrasada (token ou segmento velho,
+    // ou origem que não é mais o índice atual) é no-op — nunca quarentena
+    // o destino da rotação.
+    if (token !== null && token !== pending.token) return [];
+    if (pending.segmentId !== (session.segmentId ?? 0)) return [];
+    if (pending.reason === 'bad' && pending.origin && session.symbol !== pending.origin) return [];
+    const reason = pending.reason;
     const best = chooseBestSymbol(this.digits, { exclude: session.quarantined });
     if (!best) return []; // continua aguardando; entradas pausadas
     const from = session.symbol;
     session.symbol = best.symbol;
     if (!session.startSymbol) session.startSymbol = best.symbol;
     session.pendingSwitch = null;
+    session.segmentId = ++this.state.segmentSeq;
     session.segmentResults = [];
     session.segmentCleanWins = 0;
     const side = best.analysis.allowedSide === 'over' ? 'só Over 2' : 'só Under 7';
@@ -428,7 +483,13 @@ export class Simulator {
       won,
       trade.stake,
       this.settings,
+      { cyclePnl: this.state.cyclePnl },
     );
+    if (ladder.autoDescent) {
+      record.autoDescent = ladder.autoDescent;
+      session.autoDescents = [...(session.autoDescents ?? []), ladder.autoDescent];
+      this.state.pendingAutoDescent = ladder.autoDescent;
+    }
     this.state.stake = ladder.stake;
     this.state.repeatPending = ladder.repeatPending;
     this.state.repeatArmed = ladder.repeatArmed;
@@ -441,13 +502,17 @@ export class Simulator {
       `${trade.side === 'over' ? 'Over 2' : 'Under 7'} em ${LABELS[trade.symbol]}: stake US$ ${trade.stake.toFixed(2)}, dígito final ${finalDigit} — ${won ? 'vitória' : 'derrota'} (${pnl >= 0 ? '+' : ''}US$ ${pnl.toFixed(2)}). Sessão ${session.pnl >= 0 ? '+' : ''}US$ ${session.pnl.toFixed(2)}.`,
     )];
 
+    if (ladder.autoDescent) {
+      events.push(this.#event('auto_two_step_descent',
+        `Descida automática em dois degraus: em vez de repetir US$ ${ladder.autoDescent.fromStake.toFixed(2)}, próxima stake US$ ${ladder.autoDescent.firstStake.toFixed(2)} e depois US$ ${ladder.autoDescent.secondStake.toFixed(2)} se ganhar. Mesma estratégia, só ajuste de stake.`));
+    }
     if (session.endAfterSettle) return [...events, ...this.#closeSession('manual')];
     if (session.pnl >= session.stopWin) return [...events, ...this.#closeSession('stop_win')];
     if (session.pnl <= -session.stopLoss) return [...events, ...this.#closeSession('stop_loss')];
 
     if (isBadSequence(session.segmentResults)) {
       if (!session.quarantined.includes(session.symbol)) session.quarantined.push(session.symbol);
-      session.pendingSwitch = 'bad';
+      session.pendingSwitch = { reason: 'bad', origin: session.symbol, segmentId: session.segmentId ?? 0, token: `seg-${session.segmentId ?? 0}` };
       this.state.lastEvaluation = {
         at: new Date().toISOString(), symbol: session.symbol,
         message: `Sequência ruim em ${LABELS[session.symbol]}: quarentena até o fim desta sessão. Trocando para a melhor fora da quarentena.`,
@@ -455,7 +520,7 @@ export class Simulator {
       events.push(this.#event('quarantine', this.state.lastEvaluation.message));
       events.push(...this.#trySwitch());
     } else if (session.segmentCleanWins >= 2) {
-      session.pendingSwitch = 'clean';
+      session.pendingSwitch = { reason: 'clean', origin: session.symbol, segmentId: session.segmentId ?? 0, token: `seg-${session.segmentId ?? 0}` };
       events.push(...this.#trySwitch());
     }
     return events;
@@ -553,6 +618,18 @@ export class Simulator {
       todayPnl: sum(todayTrades, 'pnl'),
       bySymbol,
       bySide,
+      cycles: (() => {
+        let cyclePnl = 0, worst = 0, recoveryClosed = 0, cleanClosed = 0, opsInCycle = 0, longest = 0, inRecovery = false;
+        for (const t of trades) {
+          cyclePnl = round3(cyclePnl + t.pnl); worst = Math.min(worst, cyclePnl); opsInCycle += 1;
+          if (t.stake > this.settings.initialStake || cyclePnl < 0) inRecovery = true;
+          if (t.won && t.stake <= this.settings.initialStake && cyclePnl >= 0) {
+            if (inRecovery) recoveryClosed += 1; else cleanClosed += 1;
+            longest = Math.max(longest, opsInCycle); cyclePnl = 0; opsInCycle = 0; inRecovery = false;
+          }
+        }
+        return { recoveryClosed, cleanClosed, worstCyclePnl: worst, longestCycleOps: longest, currentCycleOps: opsInCycle };
+      })(),
     };
   }
 }

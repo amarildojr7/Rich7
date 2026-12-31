@@ -7,6 +7,7 @@ import {
   digitFromQuote,
   isBadSequence,
   nextLadderAfterResult,
+  DEFAULT_SETTINGS,
 } from '../public/strategy.js';
 
 // Distribuição com líder forte no dígito dado (ex.: 200 de 1000).
@@ -227,4 +228,30 @@ test('primeira entrada guarda força do gatilho na sessão e operação', () => 
   feed(sim, 'R_10', [9, 3, 3, 3]);
   assert.ok(sim.state.session.firstTriggerStrength > 0);
   assert.equal(sim.state.trades[0].triggerStrength, sim.state.session.firstTriggerStrength);
+});
+
+test('descida automática em dois degraus cancela repetição quando fecha o ciclo', () => {
+  const r = nextLadderAfterResult({ repeatPending: true, repeatArmed: false }, true, 12, DEFAULT_SETTINGS, { cyclePnl: -0.63 });
+  assert.equal(r.stake, 6);
+  assert.equal(r.autoDescent.secondStake, 3);
+  const keep = nextLadderAfterResult({ repeatPending: true, repeatArmed: false }, true, 12, DEFAULT_SETTINGS, { cyclePnl: -13.53 });
+  assert.equal(keep.stake, 12); assert.equal(keep.repeatArmed, true);
+});
+test('redução manual da próxima stake preserva ciclo e histórico', () => {
+  const sim = new Simulator({ restored: { stake: 12, cyclePnl: -2.64, repeatPending: true, trades: [{ id: 1 }], sessions: [{ id: 1 }] } });
+  sim.reduceNextStake();
+  assert.equal(sim.state.stake, 6); assert.equal(sim.state.cyclePnl, -2.64);
+  assert.equal(sim.state.trades.length, 1); assert.equal(sim.state.repeatPending, false);
+});
+test('rotação duplicada não quarentena o destino', () => {
+  const digits = { R_10: Array(1000).fill(7), R_25: Array(1000).fill(7), R_50: Array(1000).fill(0), R_75: Array(1000).fill(7) };
+  const sim = new Simulator({ seedDigits: digits });
+  sim.startSession();
+  const origin = sim.state.session.symbol;
+  sim.state.session.quarantined.push(origin);
+  sim.state.session.pendingSwitch = { reason: 'bad', origin, segmentId: sim.state.session.segmentId, token: 'tok' };
+  sim.onTick(origin, 5); // executa a troca uma vez
+  const dest = sim.state.session.symbol;
+  assert.notEqual(dest, origin);
+  assert.ok(!sim.state.session.quarantined.includes(dest));
 });
